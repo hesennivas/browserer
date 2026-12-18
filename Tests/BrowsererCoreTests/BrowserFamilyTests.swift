@@ -13,14 +13,33 @@ struct BrowserFamilyTests {
             "com.google.Chrome.canary",
             "com.brave.Browser",
             "com.microsoft.edgemac",
-            "company.thebrowser.Browser",
-            "company.thebrowser.dia",
             "com.vivaldi.Vivaldi",
             "org.chromium.Chromium",
-            "com.operasoftware.Opera",
         ]
         for bundle in bundles {
             #expect(BrowserFamily.detect(bundleID: bundle) == .chromium)
+        }
+    }
+
+    /// Chromium-based browsers whose flag handling is unverified or known not to forward to a
+    /// running instance open normally instead.
+    @Test func unverifiedChromiumShellsAreOther() {
+        let bundles = [
+            "company.thebrowser.Browser", // Arc
+            "company.thebrowser.dia", // Dia
+            "com.operasoftware.Opera",
+            "com.operasoftware.OperaGX",
+            "com.operasoftware.OperaNext",
+            "com.operasoftware.OperaDeveloper",
+            "com.ardia.browser",
+        ]
+        for bundle in bundles {
+            #expect(BrowserFamily.detect(bundleID: bundle) == .other)
+            #expect(
+                BrowserFamily.detect(bundleID: bundle).launchArguments(
+                    for: sampleURL, profileID: "Profile 1", options: LaunchOptions(privateWindow: true)
+                ) == nil
+            )
         }
     }
 

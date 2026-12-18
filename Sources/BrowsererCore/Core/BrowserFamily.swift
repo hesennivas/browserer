@@ -1,8 +1,18 @@
 import Foundation
 
-/// Browser engine family used to build direct executable launch arguments for flags that
-/// `NSWorkspace.OpenConfiguration.arguments` ignores when the browser is already running
-/// (private/incognito windows and per-profile launches).
+/// How a browser accepts private-window and profile requests on its command line.
+///
+/// `BrowserLauncher` passes `launchArguments` through LaunchServices. When the browser is already
+/// running it starts a second instance with those arguments, which relies on the browser forwarding
+/// them to the running instance and exiting. Only browsers known to do that belong to `.chromium`
+/// or `.firefox`; everything else is `.other` and opens normally, ignoring the flags.
+///
+/// Deliberately `.other` although Chromium based:
+/// - Arc and Dia: custom shells with no documented support for `--incognito` or
+///   `--profile-directory`, so a forwarded launch could drop the link.
+/// - Opera: its private-window switch is documented only informally (`--private`), not verified.
+/// - Ardia: honors `--incognito` on a fresh launch, but a second instance exits without
+///   forwarding its arguments, so the link would be lost whenever Ardia is already running.
 public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
     case chromium
     case firefox
@@ -21,15 +31,9 @@ public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
         "com.microsoft.edgemac.beta",
         "com.microsoft.edgemac.dev",
         "com.microsoft.edgemac.canary",
-        "company.thebrowser.browser", // Arc
-        "company.thebrowser.dia", // Dia
         "com.vivaldi.vivaldi",
         "com.vivaldi.vivaldi.snapshot",
         "org.chromium.chromium",
-        "com.operasoftware.opera",
-        "com.operasoftware.operagx",
-        "com.operasoftware.operanext",
-        "com.operasoftware.operadeveloper",
     ]
 
     private static let firefoxBundleIDs: Set<String> = [
@@ -63,9 +67,9 @@ public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
         self == .chromium || self == .firefox
     }
 
-    /// Returns CLI arguments to pass directly to the browser's executable when private window
-    /// or explicit profile selection is requested. Returns `nil` when standard `NSWorkspace`
-    /// opening should be used.
+    /// Returns the command-line arguments for a private window or explicit profile, ending with the
+    /// URL. Returns `nil` when neither is requested or the family has no such flags, in which case
+    /// the URL is opened normally.
     public func launchArguments(
         for url: URL,
         profileID: String? = nil,
