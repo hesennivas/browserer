@@ -8,6 +8,9 @@ LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchS
 
 APP="$("$ROOT/scripts/build-app.sh" | tail -n 1)"
 
+if pgrep -x BrowsererSettings >/dev/null; then
+    osascript -e 'tell application id "app.browserer.Browserer.Settings" to quit' >/dev/null 2>&1 || true
+fi
 if pgrep -x Browserer >/dev/null; then
     osascript -e 'tell application id "app.browserer.Browserer" to quit' >/dev/null 2>&1 || true
     for _ in {1..20}; do pgrep -x Browserer >/dev/null || break; sleep 0.1; done

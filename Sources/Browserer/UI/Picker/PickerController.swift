@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 import os
 
 /// Coordinates the pre-warmed `PickerPanel`, background Public Suffix List loading,
@@ -36,21 +37,16 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Picker")
     private let clock = ContinuousClock()
 
-    init(iconProvider: (any BrowserIconProviding)? = nil) {
+    init(targets: (any BrowserProviding)?, iconProvider: (any BrowserIconProviding)?) {
+        self.targetProvider = targets
         self.iconProvider = iconProvider
         super.init()
         startLoadingPublicSuffixListIfNeeded()
 
-        // The registry is both the icon and the target provider. Observing it here lets the rows be
-        // built while the panel is hidden instead of during `present`. Chained, not replaced: the
-        // coordinator chains its own handler after this one.
-        if let provider = iconProvider as? any BrowserProviding {
-            targetProvider = provider
-            let previous = provider.onChange
-            provider.onChange = { [weak self] in
-                previous?()
-                self?.prepareHiddenPanel()
-            }
+        // Observing the target list lets the rows be rebuilt while the panel is hidden instead of
+        // during `present`. Registered before the coordinator's observer, so it runs first.
+        targets?.addChangeObserver { [weak self] in
+            self?.prepareHiddenPanel()
         }
     }
 
@@ -227,18 +223,6 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         panel.orderOut(nil)
         panel.alphaValue = 1
         panel.allowsKey = true
-        Self.scheduleMemoryRelief()
-    }
-
-    /// Launch (the first browser scan, warming up the panel and the menu bar) frees a few megabytes
-    /// of temporary allocations that malloc keeps as dirty pages. Once launch has settled, hand
-    /// them back to the system so the idle footprint reflects what is actually in use.
-    static func scheduleMemoryRelief(after delay: TimeInterval = 3) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            DispatchQueue.global(qos: .utility).async {
-                _ = malloc_zone_pressure_relief(nil, 0)
-            }
-        }
     }
 
     private func reportDecision(_ decision: PickerDecision) {

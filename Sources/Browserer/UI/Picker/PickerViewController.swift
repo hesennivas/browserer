@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 import QuartzCore
 
 /// Manages the picker's anti-phishing URL bar, fuzzy filter indicator, target rows, footer hint

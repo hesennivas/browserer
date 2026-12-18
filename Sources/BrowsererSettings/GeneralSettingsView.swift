@@ -1,13 +1,10 @@
 import AppKit
 import BrowsererCore
-import Combine
-import Observation
-import ServiceManagement
+import BrowsererKit
 import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(SettingsModel.self) private var model
-    @State private var loginItem = LoginItemModel()
     @State private var fileMessage: String?
 
     var body: some View {
@@ -55,7 +52,10 @@ struct GeneralSettingsView: View {
                     Text("Show menu bar icon")
                     Text("When hidden, open Browserer again from Finder or Spotlight to reach its menu.")
                 }
-                LaunchAtLoginRow(loginItem: loginItem)
+                Toggle(isOn: model.binding(\.general.launchAtLogin)) {
+                    Text("Open at login")
+                    Text("Browserer adds itself to Login Items. If macOS asks you to allow it, choose Allow Browserer to Open at Login in the Browserer menu.")
+                }
             }
 
             Section("Configuration File") {
@@ -74,10 +74,6 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onChange(of: loginItem.isEnabled) { _, enabled in
-            // Mirror the real state into the file so it documents what is set up.
-            model.set(\.general.launchAtLogin, enabled)
-        }
     }
 
     static func name(of key: ModifierKey) -> String {
@@ -87,84 +83,6 @@ struct GeneralSettingsView: View {
         case .option: "Option"
         case .command: "Command"
         case .function: "Fn"
-        }
-    }
-}
-
-/// Launch at login through `SMAppService.mainApp`, showing the system's real state, including
-/// when the user has to approve the login item in System Settings.
-@MainActor
-@Observable
-final class LoginItemModel {
-    private(set) var status: SMAppService.Status = SMAppService.mainApp.status
-    private(set) var error: String?
-
-    var isEnabled: Bool { status == .enabled || status == .requiresApproval }
-
-    func refresh() {
-        let current = SMAppService.mainApp.status
-        if current != status { status = current }
-    }
-
-    func setEnabled(_ enabled: Bool) {
-        do {
-            if enabled {
-                try SMAppService.mainApp.register()
-            } else {
-                try SMAppService.mainApp.unregister()
-            }
-            error = nil
-        } catch {
-            self.error = (error as NSError).localizedDescription
-        }
-        refresh()
-    }
-
-    func openLoginItemsSettings() {
-        SMAppService.openSystemSettingsLoginItems()
-    }
-}
-
-private struct LaunchAtLoginRow: View {
-    let loginItem: LoginItemModel
-
-    var body: some View {
-        Toggle(isOn: Binding(get: { loginItem.isEnabled }, set: { loginItem.setEnabled($0) })) {
-            Text("Open at login")
-            if let detail {
-                Text(detail)
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // The user may have approved or removed the login item in System Settings meanwhile.
-            loginItem.refresh()
-        }
-        if loginItem.status == .requiresApproval {
-            HStack {
-                Image(systemName: "exclamationmark.circle.fill")
-                    .foregroundStyle(.orange)
-                    .accessibilityHidden(true)
-                Text("Allow Browserer in System Settings to finish turning this on.")
-                    .font(.callout)
-                Spacer()
-                Button("Open Login Items Settings") { loginItem.openLoginItemsSettings() }
-            }
-            .accessibilityElement(children: .combine)
-        }
-        if let error = loginItem.error {
-            Text(error)
-                .font(.callout)
-                .foregroundStyle(.red)
-        }
-    }
-
-    private var detail: String? {
-        switch loginItem.status {
-        case .enabled: nil
-        case .requiresApproval: "Waiting for approval in System Settings."
-        case .notFound: "Unavailable for this copy of Browserer. Move it to the Applications folder."
-        case .notRegistered: nil
-        @unknown default: nil
         }
     }
 }

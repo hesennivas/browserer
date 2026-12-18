@@ -4,6 +4,10 @@ import os
 
 /// Owns `config.toml`: loads synchronously at startup, watches the directory for external saves,
 /// ignores its own writes, keeps the last good configuration on parse errors, and writes atomically.
+///
+/// Several stores may own the same file (the app and its Settings helper each run one). Every write
+/// first takes in what is on disk, so a store whose watcher has not fired yet never overwrites
+/// another writer's change with its stale copy.
 @MainActor
 public final class ConfigStore: ConfigProviding {
     public private(set) var config: AppConfig = AppConfig()
@@ -74,6 +78,7 @@ public final class ConfigStore: ConfigProviding {
     }
 
     public func update(_ change: (inout AppConfig) -> Void) throws {
+        catchUpWithDisk()
         // The file on disk has the user's unsaved-to-us edits; never overwrite it with the last good config.
         if let loadError { throw loadError }
         var updated = config
@@ -94,6 +99,7 @@ public final class ConfigStore: ConfigProviding {
     }
 
     public func appendRule(_ rule: RoutingRule) throws {
+        catchUpWithDisk()
         if let loadError { throw loadError }
         let existingText: String
         if FileManager.default.fileExists(atPath: fileURL.path),
@@ -162,6 +168,13 @@ public final class ConfigStore: ConfigProviding {
         }
 
         reloadFromDisk(forceNotify: true)
+    }
+
+    /// Reloads now if the file changed since this store last read or wrote it, rather than waiting
+    /// for the watcher. Observers are notified as for any reload.
+    private func catchUpWithDisk() {
+        guard isStarted else { return }
+        reloadFromDisk()
     }
 
     private func reloadFromDisk(forceNotify: Bool = false) {

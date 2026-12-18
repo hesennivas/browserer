@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 
 /// Builds the concrete components the app runs with. This is the only place that names concrete
 /// implementation types; everything else talks to the protocols in `Contracts.swift`.
@@ -22,7 +23,7 @@ enum Composition {
     }
 
     static func makePicker(browsers: any BrowserProviding) -> any PickerPresenting {
-        PickerController(iconProvider: browsers as? any BrowserIconProviding)
+        PickerController(targets: browsers, iconProvider: browsers as? any BrowserIconProviding)
     }
 
     static func makeConfigStore() -> any ConfigProviding {

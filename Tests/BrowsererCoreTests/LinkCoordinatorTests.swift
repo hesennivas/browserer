@@ -8,17 +8,18 @@ import Testing
 private final class FakeBrowsers: BrowserProviding {
     var targets: [BrowserTarget]
     var allTargets: [BrowserTarget] { targets }
-    var onChange: (@MainActor () -> Void)?
+    private var observers: [@MainActor () -> Void] = []
     private(set) var started = false
 
     init(_ targets: [BrowserTarget]) { self.targets = targets }
 
     func start() { started = true }
     func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>) {}
+    func addChangeObserver(_ observer: @escaping @MainActor () -> Void) { observers.append(observer) }
 
     func replaceTargets(_ newTargets: [BrowserTarget]) {
         targets = newTargets
-        onChange?()
+        for observer in observers { observer() }
     }
 }
 
@@ -321,10 +322,10 @@ struct LinkCoordinatorTests {
         #expect(h.picker.presentations.first?.targets == [firefox])
     }
 
-    @Test func chainsExistingOnChangeObserver() {
+    @Test func coexistsWithOtherChangeObservers() {
         let browsers = FakeBrowsers([safari])
         var observed = 0
-        browsers.onChange = { observed += 1 }
+        browsers.addChangeObserver { observed += 1 }
         let coordinator = LinkCoordinator(
             browsers: browsers, launcher: FakeLauncher(), picker: FakePicker(), history: RecentLinksStore()
         )
