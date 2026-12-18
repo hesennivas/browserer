@@ -11,24 +11,52 @@ import Foundation
 ///
 /// When the user decides, the shown link is opened (or dropped) and the next waiting link, if any,
 /// is presented. Everything runs synchronously on the main actor with no I/O: this is the hot path.
+///
+/// On cold launch the browser list is scanned in the background, so the first link can arrive
+/// before any target is known. Rather than flash an empty picker, the coordinator holds that link
+/// until the provider first reports a change, or until `targetWaitTimeout` passes, and then
+/// presents it with whatever targets exist. Once the provider has reported, links never wait.
 @MainActor
 public final class LinkCoordinator {
     /// Picks a target without asking the user, or returns nil to show the picker.
     public typealias Route = @MainActor (InterceptedLink) -> BrowserTarget?
+    /// Runs `work` on the main actor after `delay`.
+    public typealias Scheduler = @MainActor (_ delay: Duration, _ work: @escaping @MainActor () -> Void) -> Void
+
+    public static let defaultTargetWaitTimeout: Duration = .milliseconds(150)
+
+    /// Schedules on the main run loop through a main-actor task.
+    public static let mainScheduler: Scheduler = { delay, work in
+        Task { @MainActor in
+            try? await Task.sleep(for: delay)
+            work()
+        }
+    }
 
     private let browsers: any BrowserProviding
     private let launcher: any BrowserLaunching
     private let picker: any PickerPresenting
     private var queue: BurstQueue
     private let route: Route
+    private let targetWaitTimeout: Duration
+    private let schedule: Scheduler
 
     public let history: RecentLinksStore
 
     /// The link the picker is showing (or was last asked to show), awaiting a decision.
+    /// While `isAwaitingTargets` it is held back and not yet presented.
     public private(set) var current: InterceptedLink?
+
+    /// True while `current` is held back until the first target list arrives.
+    public private(set) var isAwaitingTargets = false
 
     /// Links waiting behind `current`.
     public var pendingCount: Int { queue.count }
+
+    /// Set once the provider has reported a change; from then on an empty list is final.
+    private var providerHasReported = false
+    /// Identifies the current wait so a timeout from an earlier wait is ignored.
+    private var waitGeneration = 0
 
     public init(
         browsers: any BrowserProviding,
@@ -36,7 +64,9 @@ public final class LinkCoordinator {
         picker: any PickerPresenting,
         queue: BurstQueue = BurstQueue(),
         history: RecentLinksStore,
-        route: @escaping Route = { _ in nil }
+        route: @escaping Route = { _ in nil },
+        targetWaitTimeout: Duration = defaultTargetWaitTimeout,
+        schedule: @escaping Scheduler = mainScheduler
     ) {
         self.browsers = browsers
         self.launcher = launcher
@@ -44,6 +74,8 @@ public final class LinkCoordinator {
         self.queue = queue
         self.history = history
         self.route = route
+        self.targetWaitTimeout = targetWaitTimeout
+        self.schedule = schedule
 
         picker.onDecision = { [weak self] decision in
             self?.pickerDidDecide(decision)
@@ -71,7 +103,9 @@ public final class LinkCoordinator {
         }
 
         queue.enqueue(link)
-        if picker.isVisible {
+        if isAwaitingTargets {
+            // Not presented yet: the pending count goes out with the first `present`.
+        } else if picker.isVisible {
             picker.updatePendingCount(queue.count)
         } else {
             // The picker lost the link it was showing without reporting a decision (it should not,
@@ -94,11 +128,35 @@ public final class LinkCoordinator {
     private func show(_ link: InterceptedLink) {
         // Set before presenting: a picker may report its decision synchronously from `present`.
         current = link
+        if browsers.targets.isEmpty, !providerHasReported, targetWaitTimeout > .zero {
+            awaitTargets()
+        } else {
+            present(link)
+        }
+    }
+
+    private func present(_ link: InterceptedLink) {
         picker.present(link, targets: browsers.targets, pendingCount: queue.count)
     }
 
+    private func awaitTargets() {
+        isAwaitingTargets = true
+        waitGeneration += 1
+        let generation = waitGeneration
+        schedule(targetWaitTimeout) { [weak self] in
+            self?.targetWaitDidExpire(generation)
+        }
+    }
+
+    private func targetWaitDidExpire(_ generation: Int) {
+        guard isAwaitingTargets, generation == waitGeneration, let current else { return }
+        isAwaitingTargets = false
+        present(current)
+    }
+
     private func pickerDidDecide(_ decision: PickerDecision) {
-        guard let link = current else { return }
+        // A link that is still held back has not been shown, so no decision can be about it.
+        guard !isAwaitingTargets, let link = current else { return }
         current = nil
 
         switch decision {
@@ -114,7 +172,10 @@ public final class LinkCoordinator {
     }
 
     private func targetsDidChange() {
+        providerHasReported = true
+        isAwaitingTargets = false
         guard let current else { return }
-        picker.present(current, targets: browsers.targets, pendingCount: queue.count)
+        // Either the held-back first link or a re-present of the shown one with fresh targets.
+        present(current)
     }
 }

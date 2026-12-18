@@ -84,6 +84,28 @@ private final class ImmediatelyDismissingPicker: PickerPresenting {
     func dismiss() {}
 }
 
+/// Captures scheduled work so tests decide when a timeout fires.
+@MainActor
+private final class ManualScheduler {
+    private(set) var delays: [Duration] = []
+    private var pending: [@MainActor () -> Void] = []
+
+    var schedule: LinkCoordinator.Scheduler {
+        { [unowned self] delay, work in
+            self.delays.append(delay)
+            self.pending.append(work)
+        }
+    }
+
+    var pendingCount: Int { pending.count }
+
+    func fireAll() {
+        let work = pending
+        pending = []
+        work.forEach { $0() }
+    }
+}
+
 // MARK: - Fixtures
 
 private let t0 = Date(timeIntervalSinceReferenceDate: 2_000_000)
@@ -103,15 +125,22 @@ private func link(_ path: String, at offset: TimeInterval) -> InterceptedLink {
 
 @MainActor
 private struct Harness {
-    let browsers = FakeBrowsers([safari, chrome])
+    let browsers: FakeBrowsers
     let launcher = FakeLauncher()
     let picker = FakePicker()
     let history = RecentLinksStore()
+    let scheduler = ManualScheduler()
     let coordinator: LinkCoordinator
 
-    init(route: @escaping LinkCoordinator.Route = { _ in nil }) {
+    init(
+        targets: [BrowserTarget] = [safari, chrome],
+        targetWaitTimeout: Duration = LinkCoordinator.defaultTargetWaitTimeout,
+        route: @escaping LinkCoordinator.Route = { _ in nil }
+    ) {
+        browsers = FakeBrowsers(targets)
         coordinator = LinkCoordinator(
-            browsers: browsers, launcher: launcher, picker: picker, history: history, route: route
+            browsers: browsers, launcher: launcher, picker: picker, history: history, route: route,
+            targetWaitTimeout: targetWaitTimeout, schedule: scheduler.schedule
         )
     }
 }
@@ -312,7 +341,7 @@ struct LinkCoordinatorTests {
     @Test func pickerThatDecidesSynchronouslyDrainsEverything() {
         let picker = ImmediatelyDismissingPicker()
         let coordinator = LinkCoordinator(
-            browsers: FakeBrowsers([]), launcher: FakeLauncher(), picker: picker, history: RecentLinksStore()
+            browsers: FakeBrowsers([safari]), launcher: FakeLauncher(), picker: picker, history: RecentLinksStore()
         )
         coordinator.handle(link("a", at: 0))
         coordinator.handle(link("b", at: 5))
@@ -349,5 +378,116 @@ struct LinkCoordinatorTests {
         #expect(picker.shownLink?.url.path() == "/c")
         picker.decide(.dismissed)
         #expect(picker.shownLink?.url.path() == "/d")
+    }
+}
+
+@Suite("LinkCoordinator cold launch")
+@MainActor
+struct LinkCoordinatorColdLaunchTests {
+    @Test func holdsFirstLinkUntilTargetsArrive() {
+        let h = Harness(targets: [])
+        let a = link("a", at: 0)
+        h.coordinator.handle(a)
+
+        #expect(h.picker.presentations.isEmpty)
+        #expect(h.coordinator.isAwaitingTargets)
+        #expect(h.coordinator.current == a)
+        #expect(h.scheduler.delays == [.milliseconds(150)])
+
+        h.browsers.replaceTargets([safari, chrome])
+        #expect(h.picker.presentations == [.init(link: a, targets: [safari, chrome], pendingCount: 0)])
+        #expect(!h.coordinator.isAwaitingTargets)
+
+        // The timeout that was armed for this wait no longer does anything.
+        h.scheduler.fireAll()
+        #expect(h.picker.presentations.count == 1)
+    }
+
+    @Test func timeoutPresentsWithWhateverExists() {
+        let h = Harness(targets: [])
+        let a = link("a", at: 0)
+        h.coordinator.handle(a)
+        h.scheduler.fireAll()
+
+        #expect(h.picker.presentations == [.init(link: a, targets: [], pendingCount: 0)])
+        #expect(!h.coordinator.isAwaitingTargets)
+
+        // Targets arriving later still refresh the visible picker.
+        h.browsers.replaceTargets([safari])
+        #expect(h.picker.presentations.last == .init(link: a, targets: [safari], pendingCount: 0))
+    }
+
+    @Test func linksArrivingWhileHeldQueueBehindIt() {
+        let h = Harness(targets: [])
+        let (a, b, c) = (link("a", at: 0), link("b", at: 5), link("c", at: 10))
+        for l in [a, b, c] { h.coordinator.handle(l) }
+
+        #expect(h.picker.presentations.isEmpty)
+        #expect(h.picker.pendingUpdates.isEmpty)
+        #expect(h.scheduler.pendingCount == 1)
+
+        h.browsers.replaceTargets([safari])
+        #expect(h.picker.presentations == [.init(link: a, targets: [safari], pendingCount: 2)])
+
+        h.picker.decide(.dismissed)
+        #expect(h.picker.shownLink == b)
+        #expect(h.picker.presentations.last?.pendingCount == 1)
+    }
+
+    @Test func noWaitOnceProviderHasReported() {
+        let h = Harness(targets: [])
+        h.browsers.replaceTargets([])
+        let a = link("a", at: 0)
+        h.coordinator.handle(a)
+
+        #expect(h.picker.presentations == [.init(link: a, targets: [], pendingCount: 0)])
+        #expect(h.scheduler.pendingCount == 0)
+    }
+
+    @Test func noWaitWhenTargetsAreAlreadyKnown() {
+        let h = Harness()
+        h.coordinator.handle(link("a", at: 0))
+
+        #expect(h.picker.presentations.count == 1)
+        #expect(h.scheduler.pendingCount == 0)
+    }
+
+    @Test func zeroTimeoutDisablesWaiting() {
+        let h = Harness(targets: [], targetWaitTimeout: .zero)
+        h.coordinator.handle(link("a", at: 0))
+
+        #expect(h.picker.presentations.count == 1)
+        #expect(h.scheduler.pendingCount == 0)
+    }
+
+    @Test func decisionWhileHeldIsIgnored() {
+        let h = Harness(targets: [])
+        let a = link("a", at: 0)
+        h.coordinator.handle(a)
+        h.picker.decide(.open(safari, .default))
+
+        #expect(h.launcher.launches.isEmpty)
+        #expect(h.coordinator.current == a)
+        h.scheduler.fireAll()
+        #expect(h.picker.shownLink == a)
+    }
+
+    @Test func routedLinksDoNotWait() {
+        let h = Harness(targets: [], route: { _ in firefox })
+        h.coordinator.handle(link("a", at: 0))
+
+        #expect(h.launcher.launches.map(\.target) == [firefox])
+        #expect(h.scheduler.pendingCount == 0)
+        #expect(h.coordinator.current == nil)
+    }
+
+    @Test func mainSchedulerRunsWorkAfterDelay() async {
+        var ran = false
+        LinkCoordinator.mainScheduler(.milliseconds(1)) { ran = true }
+        #expect(!ran)
+        for _ in 0..<200 where !ran {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(ran)
     }
 }
