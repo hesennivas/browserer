@@ -33,7 +33,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.coordinator = coordinator
 
         // Installed before launch finishes so the URL that cold-launched the app is not missed.
-        let interceptor = Composition.makeInterceptor()
+        let interceptor = Composition.makeInterceptor(cleaner: Composition.makeCleaner())
         interceptor.install { [weak self] link in
             self?.receive(link)
         }

@@ -48,6 +48,8 @@ public protocol PickerPresenting: AnyObject {
     func prewarm()
     /// Shows `link` (or replaces the shown link) with `targets` to choose from.
     /// `pendingCount` is the number of further links waiting behind it.
+    /// Replacing a shown link must not report a decision for the replaced one: the coordinator
+    /// re-presents the same link this way when the target list changes.
     func present(_ link: InterceptedLink, targets: [BrowserTarget], pendingCount: Int)
     func updatePendingCount(_ count: Int)
     func dismiss()

@@ -9,8 +9,8 @@ enum Composition {
         URLCleaner()
     }
 
-    static func makeInterceptor() -> any LinkIntercepting {
-        URLInterceptor(cleaner: makeCleaner())
+    static func makeInterceptor(cleaner: any URLCleaning) -> any LinkIntercepting {
+        URLInterceptor(cleaner: cleaner)
     }
 
     static func makeBrowserProvider() -> any BrowserProviding {
