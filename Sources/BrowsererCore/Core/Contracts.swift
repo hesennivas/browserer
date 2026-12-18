@@ -50,7 +50,6 @@ public protocol BrowserLaunching: AnyObject {
     func open(_ url: URL, in target: BrowserTarget, options: LaunchOptions)
 }
 
-/// The picker UI.
 /// Picker settings that come from `config.toml`.
 public struct PickerSettings: Hashable, Sendable {
     public var position: PickerPosition
@@ -63,6 +62,7 @@ public struct PickerSettings: Hashable, Sendable {
     }
 }
 
+/// The picker UI.
 @MainActor
 public protocol PickerPresenting: AnyObject {
     /// Called once per presented link with what the user chose.
@@ -121,9 +121,10 @@ public protocol ConfigProviding: AnyObject {
     /// Loads the file (creating a commented default one if missing) and starts watching it.
     func start()
     /// Applies `change` and rewrites the whole file in canonical form.
+    /// Throws `loadError` while the file on disk is invalid, so the user's edits are never overwritten.
     func update(_ change: (inout AppConfig) -> Void) throws
     /// Appends one `[[rules]]` entry to the end of the file without reformatting the rest,
-    /// so the user's comments and layout survive.
+    /// so the user's comments and layout survive. Throws `loadError` while the file is invalid.
     func appendRule(_ rule: RoutingRule) throws
 }
 

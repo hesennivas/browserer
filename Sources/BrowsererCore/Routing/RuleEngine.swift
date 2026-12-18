@@ -78,7 +78,7 @@ public struct RuleEngine: RuleEvaluating, Sendable {
             }
 
             // Skip rules whose target is not installed (fall through to lower-priority rules).
-            guard let target = targets.first(where: { $0.id == rule.target }) else { continue }
+            guard let target = Self.resolveTarget(rule.target, in: targets) else { continue }
 
             bestMatch = (rank, target, rule)
         }
@@ -99,6 +99,27 @@ public struct RuleEngine: RuleEvaluating, Sendable {
     }
 
     // MARK: - Helpers
+
+    /// Finds the target a rule names. Profiles are matched loosely so rules survive profile changes:
+    /// a bundle-only id opens the browser without choosing a profile even when it lists profiles, and
+    /// a profile id still opens that profile when the browser currently shows as a single target.
+    static func resolveTarget(_ id: TargetID, in targets: [BrowserTarget]) -> BrowserTarget? {
+        if let exact = targets.first(where: { $0.id == id }) {
+            return exact
+        }
+        guard let app = targets.first(where: { $0.bundleID == id.bundleID }) else { return nil }
+        let profile = id.profileID.map { profileID in
+            targets.first(where: { $0.bundleID == id.bundleID && $0.profile?.id == profileID })?.profile
+                ?? BrowserProfile(id: profileID, name: profileID)
+        }
+        return BrowserTarget(
+            bundleID: app.bundleID,
+            appName: app.appName,
+            appURL: app.appURL,
+            profile: profile,
+            kind: app.kind
+        )
+    }
 
     private struct MatchRank: Comparable {
         let tier: Int

@@ -349,3 +349,37 @@ struct RuleEngineTests {
         #expect(avgMs < 1.0, "average evaluation took \(avgMs) ms, expected < 1.0 ms")
     }
 }
+
+@Suite("RuleEngine target resolution")
+struct RuleEngineTargetResolutionTests {
+    private let appURL = URL(fileURLWithPath: "/Applications/Google Chrome.app")
+
+    private func chrome(_ profile: String?) -> BrowserTarget {
+        BrowserTarget(
+            bundleID: "com.google.Chrome",
+            appName: "Google Chrome",
+            appURL: appURL,
+            profile: profile.map { BrowserProfile(id: $0, name: $0 == "Default" ? "Personal" : "Work") }
+        )
+    }
+
+    @Test func exactIDWins() {
+        let targets = [chrome("Default"), chrome("Profile 1")]
+        #expect(RuleEngine.resolveTarget("com.google.Chrome::Profile 1", in: targets) == chrome("Profile 1"))
+    }
+
+    @Test func bundleOnlyRuleOpensBrowserWithoutProfile() {
+        let resolved = RuleEngine.resolveTarget("com.google.Chrome", in: [chrome("Default"), chrome("Profile 1")])
+        #expect(resolved?.bundleID == "com.google.Chrome")
+        #expect(resolved?.profile == nil)
+    }
+
+    @Test func profileRuleSurvivesSingleTargetBrowser() {
+        let resolved = RuleEngine.resolveTarget("com.google.Chrome::Profile 1", in: [chrome(nil)])
+        #expect(resolved?.id == TargetID(bundleID: "com.google.Chrome", profileID: "Profile 1"))
+    }
+
+    @Test func missingAppDoesNotMatch() {
+        #expect(RuleEngine.resolveTarget("org.mozilla.firefox", in: [chrome(nil)]) == nil)
+    }
+}

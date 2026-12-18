@@ -74,6 +74,8 @@ public final class ConfigStore: ConfigProviding {
     }
 
     public func update(_ change: (inout AppConfig) -> Void) throws {
+        // The file on disk has the user's unsaved-to-us edits; never overwrite it with the last good config.
+        if let loadError { throw loadError }
         var updated = config
         change(&updated)
 
@@ -92,6 +94,7 @@ public final class ConfigStore: ConfigProviding {
     }
 
     public func appendRule(_ rule: RoutingRule) throws {
+        if let loadError { throw loadError }
         let existingText: String
         if FileManager.default.fileExists(atPath: fileURL.path),
            let data = try? Data(contentsOf: fileURL),

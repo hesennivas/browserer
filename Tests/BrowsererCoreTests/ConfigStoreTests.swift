@@ -180,6 +180,13 @@ struct ConfigStoreTests {
         // Last good config stays active.
         #expect(store.config.general.pickerPosition == .center)
 
+        // Writes are refused while the file is invalid, so the user's broken edit is never overwritten.
+        #expect(throws: ConfigLoadError.self) { try store.update { $0.general.unshortenLinks = false } }
+        #expect(throws: ConfigLoadError.self) {
+            try store.appendRule(RoutingRule(name: "x", host: "example.com", target: "com.apple.Safari"))
+        }
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == invalid)
+
         // Now save a valid edit atomically.
         let recovered = """
         [general]

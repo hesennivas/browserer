@@ -23,6 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let config = Composition.makeConfigStore()
         config.start()
 
+        let cleaner = Composition.makeCleaner()
         let browsers = Composition.makeBrowserProvider()
         let picker = Composition.makePicker(browsers: browsers)
         let rules = Composition.makeRuleEngine()
@@ -33,6 +34,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history: RecentLinksStore(),
             config: config,
             resolver: Composition.makeShortLinkResolver(),
+            cleaner: cleaner,
             route: { [unowned config, unowned browsers] link in
                 rules.route(link, config: config.config, targets: browsers.allTargets)
             }
@@ -43,7 +45,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.coordinator = coordinator
 
         // Installed before launch finishes so the URL that cold-launched the app is not missed.
-        let interceptor = Composition.makeInterceptor(cleaner: Composition.makeCleaner())
+        let interceptor = Composition.makeInterceptor(cleaner: cleaner)
         interceptor.install { [weak self] link in
             self?.receive(link)
         }
