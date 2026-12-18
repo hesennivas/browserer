@@ -94,4 +94,29 @@ struct PublicSuffixListTests {
         #expect(PublicSuffixList.fallbackRegistrableDomain(for: "10.0.0.1") == nil)
         #expect(PublicSuffixList.fallbackRegistrableDomain(for: "[::1]") == nil)
     }
+
+    @Test func parsesBytesLikeText() {
+        let fromData = PublicSuffixList(parsing: Data(Self.fixture.utf8))
+        #expect(fromData.ruleCount == psl.ruleCount)
+        for host in ["a.b.example.co.uk", "x.foo.ck", "a.www.ck", "a.city.kawasaki.jp", "user.github.io", "www.\u{98DF}\u{72EE}.\u{4E2D}\u{56FD}"] {
+            #expect(fromData.registrableDomain(for: host) == psl.registrableDomain(for: host))
+        }
+    }
+
+    @Test func toleratesLineEndingsCaseDuplicatesAndTrailingText() {
+        let list = PublicSuffixList(parsing: "// comment\r\nCOM\r\ncom\r\n\tco.UK   trailing words\r\n*\r\n!\r\n*.\r\n\r\n*.CK\n!WWW.ck")
+        // `com` once (case folded, deduplicated), `co.uk`, `ck` (wildcard) and `www.ck` (exception);
+        // the bare `*`, `!` and `*.` lines carry no rule.
+        #expect(list.ruleCount == 4)
+        #expect(list.registrableDomain(for: "a.b.example.co.uk") == "example.co.uk")
+        #expect(list.registrableDomain(for: "a.b.example.com") == "example.com")
+        #expect(list.registrableDomain(for: "a.b.foo.ck") == "b.foo.ck")
+        #expect(list.registrableDomain(for: "a.www.ck") == "www.ck")
+    }
+
+    @Test func emptyListFallsBackToImplicitRule() {
+        let list = PublicSuffixList(parsing: "")
+        #expect(list.ruleCount == 0)
+        #expect(list.registrableDomain(for: "a.example.co.uk") == "co.uk")
+    }
 }

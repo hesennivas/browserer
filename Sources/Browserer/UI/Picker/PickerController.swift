@@ -193,8 +193,7 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
                 return
             }
             do {
-                let text = try String(contentsOf: resourceURL, encoding: .utf8)
-                let parsed = PublicSuffixList(parsing: text)
+                let parsed = try PublicSuffixList(parsing: Data(contentsOf: resourceURL))
                 await MainActor.run { [weak self] in
                     self?.publicSuffixListDidLoad(parsed)
                     logger.debug("Loaded PublicSuffixList with \(parsed.ruleCount, privacy: .public) rules")
