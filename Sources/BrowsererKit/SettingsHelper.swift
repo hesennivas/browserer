@@ -2,8 +2,8 @@ import Foundation
 
 /// The Settings helper app, `Browserer Settings.app`, inside `Browserer.app/Contents/Helpers`.
 ///
-/// Settings run in their own process so the menu bar agent never loads SwiftUI and gets back
-/// none of the memory Settings use after they close. The two processes share nothing but
+/// Settings run in their own process so the menu bar agent never loads SwiftUI, and all the memory
+/// Settings use is returned when the helper quits. The two processes share nothing but
 /// config.toml: the helper writes it, and the app picks the change up through its file watcher.
 public enum SettingsHelper {
     public static let bundleIdentifier = "app.browserer.Browserer.Settings"

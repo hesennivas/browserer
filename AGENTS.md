@@ -1,15 +1,21 @@
 # Browserer - contributor and agent guide
 
-Native macOS (14+) browser picker and link router. Pure Swift, AppKit for the hot path, SwiftUI only for Settings.
+Native macOS (14+) browser picker and link router. Pure Swift, AppKit for the hot path, SwiftUI only in the
+separate Settings helper app.
 
 ## Layout
 
 - `Sources/BrowsererCore` - pure logic, no AppKit: models, contracts, URL cleaning, routing rules, config,
   queues, history, profile parsers, short-link resolver. Everything here gets unit tests.
-- `Sources/Browserer` - the app: Apple Event interception, browser discovery, launching, picker panel,
-  menu bar, settings. Depends on `BrowsererCore`.
+- `Sources/BrowsererKit` - AppKit code both apps share: browser discovery with icons and avatars, config
+  file actions, the Settings helper's location. No SwiftUI.
+- `Sources/Browserer` - the menu bar agent: Apple Event interception, launching, picker panel, menu bar,
+  launch at login. AppKit only: it must never import or link SwiftUI.
+- `Sources/BrowsererSettings` - the SwiftUI Settings window, shipped as
+  `Browserer.app/Contents/Helpers/Browserer Settings.app` and launched on demand from the menu bar. It
+  shares only config.toml with the app: it writes the file and the app reloads it through its watcher.
 - `Tests/BrowsererCoreTests` - Swift Testing (`import Testing`) suites for `BrowsererCore`.
-- `Config/` - `Info.plist` and entitlements used by `scripts/build-app.sh`.
+- `Config/` - `Info.plist`, `Settings-Info.plist` (the helper) and entitlements used by `scripts/build-app.sh`.
 - `Resources/` - files copied verbatim into `Contents/Resources` (app icon, etc.). Do not use SwiftPM resources.
 
 `Sources/BrowsererCore/Core/Contracts.swift` defines the seams between the link pipeline and the AppKit
@@ -19,7 +25,8 @@ components. Change a contract only when necessary and update every conformer in 
 
 - `make build` / `swift build` - debug build
 - `make test` / `swift test` - unit tests
-- `make app` - universal release `build/Browserer.app`, ad-hoc signed
+- `make app` - universal release `build/Browserer.app` with the helper, stripped and ad-hoc signed;
+  symbols go to `build/dSYMs/`. `CONFIG=debug ./scripts/build-app.sh` keeps symbols and debug-only hooks
 - `make install` - build and replace `/Applications/Browserer.app`, register with LaunchServices
 - `make run` - install and launch
 
