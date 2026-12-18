@@ -13,13 +13,15 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private let coordinator: LinkCoordinator
     private let browsers: any BrowserProviding
-    /// Wave 2 (2B): Settings window and recent-links options read and write through this.
+    /// The Settings window reads and writes the configuration through this.
     private let config: any ConfigProviding
     private var history: RecentLinksStore { coordinator.history }
 
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private var isSettingDefaultBrowser = false
+    /// Exists only while the Settings window is open.
+    private var settingsWindow: SettingsWindowController?
 
     init(coordinator: LinkCoordinator, browsers: any BrowserProviding, config: any ConfigProviding) {
         self.coordinator = coordinator
@@ -28,6 +30,43 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
+
+        // One observer for the app's lifetime (observers cannot be removed); it forwards to the
+        // Settings window while one is open and costs nothing otherwise.
+        config.addObserver { [weak self] _ in
+            self?.settingsWindow?.model.configDidChange()
+        }
+        // Chained, not replaced: the picker and the coordinator observe target changes too.
+        let previousOnChange = browsers.onChange
+        browsers.onChange = { [weak self] in
+            previousOnChange?()
+            self?.settingsWindow?.model.targetsDidChange()
+        }
+
+        #if DEBUG
+        // Development aid: `-BrowsererOpenSettings YES` opens Settings at launch, and
+        // `-BrowsererSampleRules YES` adds example rules to exercise the Rules tab.
+        let defaults = UserDefaults.standard
+        if defaults.bool(forKey: "BrowsererSampleRules") {
+            try? config.update { config in
+                config.rules = [
+                    RoutingRule(name: "GitHub", host: "*.github.com", target: "com.google.Chrome"),
+                    RoutingRule(name: "Slack links", sourceApp: "com.tinyspeck.slackmacgap", target: "org.mozilla.firefox"),
+                    RoutingRule(name: "Docs", host: "docs.example.com", pathPrefix: "/api", target: "com.example.missing"),
+                ]
+                config.hotkeys = ["com.apple.Safari": "x", "com.google.Chrome": "x"]
+            }
+        }
+        if defaults.bool(forKey: "BrowsererOpenSettings") {
+            DispatchQueue.main.async { [weak self] in self?.openSettings() }
+            let closeAfter = defaults.double(forKey: "BrowsererCloseSettingsAfter")
+            if closeAfter > 0 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + closeAfter) { [weak self] in
+                    self?.settingsWindow?.close()
+                }
+            }
+        }
+        #endif
     }
 
     // MARK: - Visibility
@@ -77,6 +116,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         guard menu === self.menu else { return }
         menu.removeAllItems()
 
+        if let error = config.loadError {
+            let item = actionItem(ConfigErrorText.menuTitle(for: error), #selector(openConfigFile))
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Warning")
+            item.toolTip = "\(error.description)\nThe last valid settings stay in effect. Click to open the file."
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
+
         if isSettingDefaultBrowser {
             menu.addItem(disabledItem("Waiting for confirmation..."))
         } else if isDefaultBrowser {
@@ -92,8 +139,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(recent)
         menu.addItem(.separator())
 
-        // Wave 2 replaces this with the Settings window.
-        menu.addItem(disabledItem("Settings..."))
+        menu.addItem(actionItem("Settings...", #selector(openSettings), key: ","))
         menu.addItem(actionItem("About Browserer", #selector(showAbout)))
         menu.addItem(.separator())
         menu.addItem(actionItem("Quit Browserer", #selector(quit), key: "q"))
@@ -184,6 +230,40 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openDefaultBrowserSettings() {
         NSWorkspace.shared.open(Self.desktopAndDockSettingsURL)
+    }
+
+    // MARK: - Settings
+
+    @objc func openSettings() {
+        if settingsWindow == nil {
+            let model = SettingsModel(
+                store: config,
+                browsers: browsers,
+                ruleEngine: Composition.makeRuleEngine(),
+                cleaner: Composition.makeCleaner()
+            )
+            let controller = SettingsWindowController(
+                model: model,
+                services: SettingsServices(iconProvider: browsers as? any BrowserIconProviding)
+            )
+            controller.onClose = { [weak self] in
+                self?.settingsWindow = nil
+                // SwiftUI frees most of what the window used; return those pages to the system.
+                PickerController.scheduleMemoryRelief(after: 1)
+            }
+            settingsWindow = controller
+        }
+        settingsWindow?.show()
+    }
+
+    @objc private func openConfigFile() {
+        if let message = ConfigFileActions.open(config.fileURL) {
+            let alert = NSAlert()
+            alert.messageText = "Could not open config.toml"
+            alert.informativeText = message
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     // MARK: - App
