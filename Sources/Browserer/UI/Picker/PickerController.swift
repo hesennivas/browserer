@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 import os
 
 /// Coordinates the pre-warmed `PickerPanel`, background Public Suffix List loading,

@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 import SwiftUI
 
 struct RulesSettingsView: View {

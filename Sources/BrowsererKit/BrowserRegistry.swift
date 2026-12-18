@@ -93,7 +93,7 @@ struct FirefoxProfileExpander: ProfileExpanding {
 
 /// Provides cached pre-rendered icons for picker targets without touching disk on the hot path.
 @MainActor
-protocol BrowserIconProviding: AnyObject {
+public protocol BrowserIconProviding: AnyObject {
     /// The app icon of the target's browser or app.
     func icon(for targetID: TargetID) -> NSImage?
     /// The profile's avatar picture, for profile targets that have one.
@@ -104,13 +104,13 @@ protocol BrowserIconProviding: AnyObject {
 /// profiles, pre-renders 32x32 @2x icons and profile avatars, watches application and profile
 /// directories with debounced FSEvents, and publishes in-memory target lists.
 @MainActor
-final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
-    private(set) var targets: [BrowserTarget] = []
-    private(set) var allTargets: [BrowserTarget] = []
+public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
+    public private(set) var targets: [BrowserTarget] = []
+    public private(set) var allTargets: [BrowserTarget] = []
     private var changeObservers: [@MainActor () -> Void] = []
 
     /// Optional additional folders to scan and watch for `.app` bundles.
-    var extraSearchFolders: [URL] = [] {
+    public var extraSearchFolders: [URL] = [] {
         didSet {
             guard extraSearchFolders != oldValue, isStarted else { return }
             restartWatchers()
@@ -134,34 +134,38 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     private var appWatcher: DirectoryWatcher?
     private var profileWatcher: DirectoryWatcher?
 
+    public convenience init() {
+        self.init(profileExpanders: [ChromiumProfileExpander(), FirefoxProfileExpander()])
+    }
+
     init(
-        profileExpanders: [any ProfileExpanding] = [ChromiumProfileExpander(), FirefoxProfileExpander()],
+        profileExpanders: [any ProfileExpanding],
         extraSearchFolders: [URL] = []
     ) {
         self.profileExpanders = profileExpanders
         self.extraSearchFolders = extraSearchFolders
     }
 
-    func icon(for targetID: TargetID) -> NSImage? {
+    public func icon(for targetID: TargetID) -> NSImage? {
         iconCache[targetID.bundleID]
     }
 
-    func avatar(for targetID: TargetID) -> NSImage? {
+    public func avatar(for targetID: TargetID) -> NSImage? {
         avatarCache[targetID]
     }
 
-    func addChangeObserver(_ observer: @escaping @MainActor () -> Void) {
+    public func addChangeObserver(_ observer: @escaping @MainActor () -> Void) {
         changeObservers.append(observer)
     }
 
-    func start() {
+    public func start() {
         guard !isStarted else { return }
         isStarted = true
         scheduleScan()
         restartWatchers()
     }
 
-    func stop() {
+    public func stop() {
         appWatcher?.stop()
         appWatcher = nil
         profileWatcher?.stop()
@@ -171,7 +175,7 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
 
     /// Applies `[targets]` settings and extra rule-targeted bundle IDs without touching disk on
     /// the main actor. Cheap no-op when unchanged.
-    func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>) {
+    public func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>) {
         guard settings != targetSettings || extraBundleIDs != self.extraBundleIDs else {
             return
         }

@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 
 /// Builds the concrete components the app runs with. This is the only place that names concrete
 /// implementation types; everything else talks to the protocols in `Contracts.swift`.

@@ -112,6 +112,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if let uptime = ProcessInfo.processInfo.uptimeSinceProcessStart {
             log.debug("ready \(uptime * 1000, format: .fixed(precision: 1)) ms after process start")
         }
+
     }
 }
 
