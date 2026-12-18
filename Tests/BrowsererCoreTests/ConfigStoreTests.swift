@@ -225,4 +225,85 @@ struct ConfigStoreTests {
         try await Task.sleep(for: .milliseconds(250))
         #expect(notifications == 2)
     }
+
+    // MARK: - Two processes on one file (the app and its Settings helper)
+
+    @Test func otherStoreWritesAndThisOneReloadsWithoutLooping() async throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("config.toml")
+        let app = ConfigStore(fileURL: fileURL, debounceInterval: 0.05)
+        let helper = ConfigStore(fileURL: fileURL, debounceInterval: 0.05)
+        defer {
+            app.stop()
+            helper.stop()
+        }
+        app.start()
+        helper.start()
+
+        var appNotifications = 0
+        var helperNotifications = 0
+        app.addObserver { _ in appNotifications += 1 }
+        helper.addObserver { _ in helperNotifications += 1 }
+
+        try helper.update { $0.general.pickerPosition = .center }
+        let written = try Data(contentsOf: fileURL)
+
+        for _ in 0..<80 where app.config.general.pickerPosition != .center {
+            try await Task.sleep(for: .milliseconds(25))
+        }
+        #expect(app.config.general.pickerPosition == .center)
+
+        // Let both watchers settle: neither store reacts to the other's reload or its own write.
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(appNotifications == 2)
+        #expect(helperNotifications == 2)
+        #expect(try Data(contentsOf: fileURL) == written)
+        #expect(app.config == helper.config)
+    }
+
+    @Test func staleStoreTakesInTheOtherWriteBeforeWriting() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("config.toml")
+        // A long debounce stands in for a watcher that has not fired yet.
+        let app = ConfigStore(fileURL: fileURL, debounceInterval: 60)
+        let helper = ConfigStore(fileURL: fileURL, debounceInterval: 60)
+        defer {
+            app.stop()
+            helper.stop()
+        }
+        app.start()
+        helper.start()
+
+        let rule = RoutingRule(name: "Docs", host: "docs.example.com", target: "com.apple.Safari")
+        try app.appendRule(rule)
+        #expect(helper.config.rules.isEmpty)
+
+        try helper.update { $0.general.showMenuBarIcon = false }
+
+        #expect(helper.config.rules == [rule])
+        let onDisk = try TOMLDecoder().decode(AppConfig.self, from: String(contentsOf: fileURL, encoding: .utf8))
+        #expect(onDisk.rules == [rule])
+        #expect(onDisk.general.showMenuBarIcon == false)
+    }
+
+    @Test func staleStoreRefusesToWriteOverAnInvalidFile() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let fileURL = dir.appendingPathComponent("config.toml")
+        let store = ConfigStore(fileURL: fileURL, debounceInterval: 60)
+        defer { store.stop() }
+        store.start()
+
+        let invalid = "[general]\nshow_menu_bar_icon = \"nope\"\n"
+        try invalid.write(to: fileURL, atomically: true, encoding: .utf8)
+
+        #expect(throws: ConfigLoadError.self) { try store.update { $0.general.unshortenLinks = false } }
+        #expect(store.loadError != nil)
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == invalid)
+    }
 }
