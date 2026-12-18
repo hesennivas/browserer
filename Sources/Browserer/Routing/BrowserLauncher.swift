@@ -21,7 +21,7 @@ final class BrowserLauncher: BrowserLaunching {
         }
 
         if let arguments = family.launchArguments(for: url, profileID: target.profile?.id, options: options) {
-            openWithArguments(arguments, target: target, options: options)
+            openWithArguments(arguments, url: url, target: target, options: options)
             return
         }
 
@@ -49,7 +49,9 @@ final class BrowserLauncher: BrowserLaunching {
     /// A running browser never sees arguments sent to its existing instance, so in that case a new
     /// instance is requested: Chromium and Firefox forward the arguments to the running instance over
     /// their own IPC and the new process exits.
-    private func openWithArguments(_ arguments: [String], target: BrowserTarget, options: LaunchOptions) {
+    ///
+    /// If LaunchServices fails, `url` is opened normally without the flags so the link is not lost.
+    private func openWithArguments(_ arguments: [String], url: URL, target: BrowserTarget, options: LaunchOptions) {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = !options.inBackground
         config.arguments = arguments
@@ -58,11 +60,13 @@ final class BrowserLauncher: BrowserLaunching {
 
         let bundleID = target.bundleID
         let logger = self.logger
-        NSWorkspace.shared.openApplication(at: target.appURL, configuration: config) { _, error in
-            if let error {
-                logger.error(
-                    "Failed to launch \(bundleID, privacy: .public) with arguments: \(error.localizedDescription, privacy: .public)"
-                )
+        NSWorkspace.shared.openApplication(at: target.appURL, configuration: config) { [weak self] _, error in
+            guard let error else { return }
+            logger.error(
+                "Failed to launch \(bundleID, privacy: .public) with arguments, opening without them: \(error.localizedDescription, privacy: .public)"
+            )
+            Task { @MainActor in
+                self?.openViaWorkspace(url: url, target: target, options: options)
             }
         }
     }
