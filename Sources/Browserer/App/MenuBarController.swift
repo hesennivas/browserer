@@ -7,7 +7,6 @@ import BrowsererCore
 /// nothing observes history or browser changes while the menu is closed.
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
-    private static let symbolName = "arrow.triangle.branch"
     private static let autosaveName = "BrowsererStatusItem"
     private static let desktopAndDockSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!
     private static let webSchemes = ["http", "https"]
@@ -63,9 +62,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = Self.autosaveName
         if let button = item.button {
-            let image = NSImage(systemSymbolName: Self.symbolName, accessibilityDescription: "Browserer")
-            image?.isTemplate = true
-            button.image = image
+            // Drawn in sRGB like the icon, so no color conversion tables are built for it.
+            button.window?.colorSpace = .sRGB
+            button.image = StatusItemIcon.make()
             button.toolTip = "Browserer"
         }
         item.menu = menu
