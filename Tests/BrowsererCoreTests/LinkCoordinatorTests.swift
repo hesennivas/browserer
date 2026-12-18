@@ -481,7 +481,7 @@ struct LinkCoordinatorColdLaunchTests {
     }
 
     @Test func routedLinksDoNotWait() {
-        let h = Harness(targets: [], route: { _ in firefox })
+        let h = Harness(targets: [], route: { RouteDecision(target: firefox, url: $0.url, rule: nil) })
         h.coordinator.handle(link("a", at: 0))
 
         #expect(h.launcher.launches.map(\.target) == [firefox])
