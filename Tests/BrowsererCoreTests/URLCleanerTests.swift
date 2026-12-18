@@ -115,4 +115,76 @@ struct URLCleanerTests {
         let url = URL(string: "HTTPS://Example.com/path?fbclid&utm_source=abc&ok")!
         #expect(cleaner.clean(url).absoluteString == "HTTPS://Example.com/path?ok")
     }
+
+    @Test func unwrapsKnownRedirectWrappersBeforeStrippingParams() {
+        let cases: [(String, String)] = [
+            (
+                "https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Fdoc%3Futm_source%3Dsearch%26id%3D7&sa=D",
+                "https://example.com/doc?id=7"
+            ),
+            (
+                "https://google.co.uk/url?url=https%3A%2F%2Fexample.com%2Fuk%3Ffbclid%3D123",
+                "https://example.com/uk"
+            ),
+            (
+                "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com%2Fpost%3Futm_medium%3Dsocial&h=AT0",
+                "https://example.com/post"
+            ),
+            (
+                "https://l.instagram.com/?u=https%3A%2F%2Fexample.com%2Fig%3Figshid%3Dabc&e=1",
+                "https://example.com/ig"
+            ),
+            (
+                "https://nam01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fcompany.com%2Fpage%3Fgclid%3D1%26ok%3D2&data=xyz",
+                "https://company.com/page?ok=2"
+            ),
+            (
+                "https://slack-redir.net/link?url=https%3A%2F%2Fgithub.com%2Forg%2Frepo%3Futm_campaign%3Dslack",
+                "https://github.com/org/repo"
+            ),
+            (
+                "https://www.linkedin.com/redir/redirect?url=https%3A%2F%2Fexample.com%2Fjob%3Fmkt_tok%3D9",
+                "https://example.com/job"
+            ),
+            (
+                "https://href.li/?https://example.com/article?utm_source=ref&page=2",
+                "https://example.com/article?page=2"
+            ),
+            (
+                "https://www.youtube.com/redirect?q=https%3A%2F%2Fexample.com%2Flink%3Ffbclid%3D9&event=video_description",
+                "https://example.com/link"
+            ),
+            (
+                "https://out.reddit.com/?url=https%3A%2F%2Fexample.com%2Fstory%3Futm_source%3Dreddit",
+                "https://example.com/story"
+            ),
+            (
+                "https://steamcommunity.com/linkfilter/?u=https%3A%2F%2Fexample.com%2Fmod%3Futm_term%3Dx",
+                "https://example.com/mod"
+            ),
+        ]
+
+        for (wrapped, expected) in cases {
+            let cleaned = cleaner.clean(URL(string: wrapped)!)
+            #expect(cleaned.absoluteString == expected, "input: \(wrapped)")
+        }
+    }
+
+    @Test func unwrapsNestedWrappersAndRefusesNonHTTPTargets() {
+        // Outlook Safe Links wrapping a Google redirect wrapping a tracked URL.
+        let nested = "https://eur01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.google.com%2Furl%3Fq%3Dhttps%253A%252F%252Fexample.com%252Fdeep%253Futm_source%253Dmail"
+        #expect(cleaner.clean(URL(string: nested)!).absoluteString == "https://example.com/deep")
+
+        // Non-http(s) target schemes must never be unwrapped.
+        let unsafeSchemes = [
+            "https://www.google.com/url?q=javascript%3Aalert(1)",
+            "https://l.facebook.com/l.php?u=file%3A%2F%2F%2Fetc%2Fpasswd",
+            "https://slack-redir.net/link?url=data%3Atext%2Fhtml%2C%3Cscript%3E",
+            "https://href.li/?mailto:user@example.com",
+        ]
+        for input in unsafeSchemes {
+            let url = URL(string: input)!
+            #expect(cleaner.clean(url) == url)
+        }
+    }
 }
