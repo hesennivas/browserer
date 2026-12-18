@@ -223,18 +223,6 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         panel.orderOut(nil)
         panel.alphaValue = 1
         panel.allowsKey = true
-        Self.scheduleMemoryRelief()
-    }
-
-    /// Launch (the first browser scan, warming up the panel and the menu bar) frees a few megabytes
-    /// of temporary allocations that malloc keeps as dirty pages. Once launch has settled, hand
-    /// them back to the system so the idle footprint reflects what is actually in use.
-    static func scheduleMemoryRelief(after delay: TimeInterval = 3) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
-            DispatchQueue.global(qos: .utility).async {
-                _ = malloc_zone_pressure_relief(nil, 0)
-            }
-        }
     }
 
     private func reportDecision(_ decision: PickerDecision) {
