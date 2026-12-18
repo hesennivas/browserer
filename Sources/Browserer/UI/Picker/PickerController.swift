@@ -4,27 +4,33 @@ import os
 
 /// Coordinates the pre-warmed `PickerPanel`, background Public Suffix List loading,
 /// placement clamping, click-outside dismissal, and single-shot decision delivery.
+///
+/// To keep `present` to a single cheap frame, the rows are configured ahead of time: when the
+/// target list changes (if the icon provider also provides the targets) and when settings change,
+/// the hidden panel is updated and laid out, so presenting only fills in the URL bar.
 @MainActor
 final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     var onDecision: (@MainActor (PickerDecision) -> Void)?
-    var isVisible: Bool { panel?.isVisible ?? false }
+    var isVisible: Bool { !isWarmingUp && (panel?.isVisible ?? false) }
 
-    /// Placement mode (configurable in Wave 2).
-    var position: PickerPosition = .cursor
-    /// Explicit hotkey overrides keyed by `TargetID` (configurable in Wave 2).
-    var hotkeyOverrides: [TargetID: Character] = [:]
+    private(set) var settings = PickerSettings()
 
     /// Elapsed duration of the most recent `present` call (hot-path latency measurement).
     private(set) var lastPresentDuration: Duration?
 
     private weak var iconProvider: (any BrowserIconProviding)?
+    private weak var targetProvider: (any BrowserProviding)?
     private var panel: PickerPanel?
     private var viewController: PickerViewController?
     private var publicSuffixList: PublicSuffixList?
     private var hasStartedPSLLoad = false
     private var hasReportedDecision = true
-    private var pendingCount = 0
+    /// The link being shown (or last shown), for `updateURL` and re-presents.
+    private var shownLinkID: UUID?
     private var globalClickMonitor: Any?
+    /// True between the off-screen warm-up order-in and the following run loop turn.
+    private var isWarmingUp = false
+    private var hasPresented = false
 
     private let logger = Logger(subsystem: "app.browserer.Browserer", category: "PickerController")
     private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Picker")
@@ -34,6 +40,18 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         self.iconProvider = iconProvider
         super.init()
         startLoadingPublicSuffixListIfNeeded()
+
+        // The registry is both the icon and the target provider. Observing it here lets the rows be
+        // built while the panel is hidden instead of during `present`. Chained, not replaced: the
+        // coordinator chains its own handler after this one.
+        if let provider = iconProvider as? any BrowserProviding {
+            targetProvider = provider
+            let previous = provider.onChange
+            provider.onChange = { [weak self] in
+                previous?()
+                self?.prepareHiddenPanel()
+            }
+        }
     }
 
     func prewarm() {
@@ -55,16 +73,20 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         newPanel.onKeyEvent = { [weak vc] event in
             vc?.handleKeyEvent(event) ?? false
         }
-        newPanel.layoutIfNeeded()
+
+        // Nothing in the list is drawn until the first link, keeping the rows' backing stores
+        // out of the idle footprint.
+        vc.defersRowDrawing = true
 
         self.viewController = vc
         self.panel = newPanel
+        prepareHiddenPanel()
+        warmUpWindowServer(newPanel)
     }
 
     func present(_ link: InterceptedLink, targets: [BrowserTarget], pendingCount: Int) {
         let startInstant = clock.now
-        let signpostID = signposter.makeSignpostID()
-        let signpostState = signposter.beginInterval("PickerSummon", id: signpostID)
+        let signpostState = signposter.beginInterval("PickerSummon", id: signposter.makeSignpostID())
 
         if panel == nil {
             prewarm()
@@ -73,54 +95,79 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
             signposter.endInterval("PickerSummon", signpostState)
             return
         }
+        if isWarmingUp {
+            // A link arrived in the same turn as the warm-up: show it instead.
+            isWarmingUp = false
+            panel.alphaValue = 1
+            panel.allowsKey = true
+        }
 
-        self.pendingCount = max(0, pendingCount)
-        self.hasReportedDecision = false
+        // The coordinator shows the same link again when the target list changes: keep the
+        // filter, the selection and the panel's position.
+        let isRepresent = isVisible && !hasReportedDecision && shownLinkID == link.id
+        shownLinkID = link.id
+        hasReportedDecision = false
 
         viewController.configure(
             link: link,
             targets: targets,
-            pendingCount: self.pendingCount,
+            pendingCount: max(0, pendingCount),
             psl: publicSuffixList,
-            hotkeyOverrides: hotkeyOverrides,
-            iconProvider: iconProvider
+            hotkeyOverrides: settings.hotkeys,
+            iconProvider: iconProvider,
+            preservingState: isRepresent
         )
 
         let targetSize = viewController.preferredPanelSize
-        let targetFrame = PickerPanel.frame(
-            for: targetSize,
-            position: position,
-            mouseLocation: NSEvent.mouseLocation,
-            screens: NSScreen.screens
-        )
-
-        panel.setFrame(targetFrame, display: false)
-        panel.orderFrontRegardless()
-        panel.makeKey()
-        installOutsideClickMonitor()
+        if isRepresent {
+            resizeVisiblePanel(to: targetSize)
+        } else {
+            let targetFrame = PickerPanel.frame(
+                for: targetSize,
+                position: settings.position,
+                mouseLocation: NSEvent.mouseLocation,
+                screens: NSScreen.screens
+            )
+            panel.setFrame(targetFrame, display: false)
+            viewController.defersRowDrawing = false
+            hasPresented = true
+            panel.orderFrontRegardless()
+            panel.makeKey()
+            installOutsideClickMonitor()
+        }
 
         signposter.endInterval("PickerSummon", signpostState)
         let elapsed = startInstant.duration(to: clock.now)
         lastPresentDuration = elapsed
 
-        #if DEBUG
-        let ms = Double(elapsed.components.seconds) * 1_000.0
-            + Double(elapsed.components.attoseconds) / 1e15
-        logger.debug("Picker summon latency: \(ms, format: .fixed(precision: 2), privacy: .public) ms")
-        #endif
+        // Debug-level messages are only collected while someone streams them, so this costs
+        // nothing in normal use.
+        let logger = self.logger
+        let clock = self.clock
+        CATransaction.setCompletionBlock {
+            let committed = startInstant.duration(to: clock.now)
+            logger.debug("summon present \(elapsed.milliseconds, format: .fixed(precision: 2), privacy: .public) ms, committed \(committed.milliseconds, format: .fixed(precision: 2), privacy: .public) ms")
+        }
     }
 
     func apply(_ settings: PickerSettings) {
-        position = settings.position
-        hotkeyOverrides = settings.hotkeys
+        guard settings != self.settings else { return }
+        self.settings = settings
+        if isVisible, !hasReportedDecision {
+            // Show the new hotkeys on the open picker; its position stays until the next link.
+            viewController?.prepare(targets: currentTargets, hotkeyOverrides: settings.hotkeys, iconProvider: iconProvider)
+        } else {
+            prepareHiddenPanel()
+        }
     }
 
-    /// Wave 2 (2B): update the URL bar in place when the shown link's short link resolves.
-    func updateURL(_ url: URL, forLinkID linkID: UUID) {}
+    func updateURL(_ url: URL, forLinkID linkID: UUID) {
+        guard linkID == shownLinkID, isVisible, !hasReportedDecision else { return }
+        viewController?.updateURL(url, psl: publicSuffixList)
+    }
 
     func updatePendingCount(_ count: Int) {
-        pendingCount = max(0, count)
-        viewController?.updatePendingCount(pendingCount)
+        viewController?.updatePendingCount(max(0, count))
     }
 
     func dismiss() {
@@ -137,6 +184,63 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
 
     // MARK: - Internal Helpers
 
+    private var currentTargets: [BrowserTarget] {
+        targetProvider?.targets ?? []
+    }
+
+    /// Configures and lays out the rows for the current targets and settings while the panel is
+    /// hidden, so the next `present` finds them ready.
+    ///
+    /// Not before the first link: configured and measured rows cost about 0.75 MB, which would
+    /// count against the idle footprint of an app that may wait hours for its first link (and when
+    /// a link launches the app, the work happens in the same turn either way). After the first link
+    /// that memory is in use anyway.
+    private func prepareHiddenPanel() {
+        guard hasPresented, let panel, let viewController, !isVisible, let targetProvider else { return }
+        let targets = targetProvider.targets
+        viewController.prepare(targets: targets, hotkeyOverrides: settings.hotkeys, iconProvider: iconProvider)
+        let size = viewController.preferredPanelSize
+        if panel.frame.size != size {
+            panel.setFrame(NSRect(origin: panel.frame.origin, size: size), display: false)
+        }
+        panel.layoutIfNeeded()
+        viewController.premeasure(rowCount: targets.count)
+    }
+
+    /// Orders the panel in once, off-screen and fully transparent, without making it key: the
+    /// window server then has its surface and placement, which otherwise cost the first `present`
+    /// several milliseconds. The rows are not drawn (`defersRowDrawing`), so this costs no memory.
+    private func warmUpWindowServer(_ panel: PickerPanel) {
+        isWarmingUp = true
+        panel.allowsKey = false
+        panel.alphaValue = 0
+        panel.setFrameOrigin(NSPoint(x: -20_000, y: -20_000))
+        panel.orderFrontRegardless()
+        DispatchQueue.main.async { [weak self] in
+            self?.endWarmUp()
+        }
+    }
+
+    private func endWarmUp() {
+        guard isWarmingUp, let panel else { return }
+        isWarmingUp = false
+        panel.orderOut(nil)
+        panel.alphaValue = 1
+        panel.allowsKey = true
+        Self.scheduleMemoryRelief()
+    }
+
+    /// Launch (the first browser scan, warming up the panel and the menu bar) frees a few megabytes
+    /// of temporary allocations that malloc keeps as dirty pages. Once launch has settled, hand
+    /// them back to the system so the idle footprint reflects what is actually in use.
+    static func scheduleMemoryRelief(after delay: TimeInterval = 3) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) {
+            DispatchQueue.global(qos: .utility).async {
+                _ = malloc_zone_pressure_relief(nil, 0)
+            }
+        }
+    }
+
     private func reportDecision(_ decision: PickerDecision) {
         guard !hasReportedDecision else { return }
         hasReportedDecision = true
@@ -146,7 +250,7 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     }
 
     private func resizeVisiblePanel(to newSize: NSSize) {
-        guard let panel, panel.isVisible else { return }
+        guard let panel, panel.isVisible, panel.frame.size != newSize else { return }
         // Keep the top edge anchored so the URL bar stays stationary while filtering.
         let current = panel.frame
         let newOriginY = current.maxY - newSize.height
@@ -218,5 +322,11 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         if isVisible, !hasReportedDecision {
             viewController?.refreshURLBar(psl: list)
         }
+    }
+}
+
+private extension Duration {
+    var milliseconds: Double {
+        Double(components.seconds) * 1_000 + Double(components.attoseconds) / 1e15
     }
 }
