@@ -45,10 +45,16 @@ private final class FakePicker: PickerPresenting {
         let pendingCount: Int
     }
 
+    struct URLUpdate: Equatable {
+        let url: URL
+        let linkID: UUID
+    }
+
     var onDecision: (@MainActor (PickerDecision) -> Void)?
     var isVisible = false
     private(set) var presentations: [Presentation] = []
     private(set) var pendingUpdates: [Int] = []
+    private(set) var urlUpdates: [URLUpdate] = []
     private(set) var prewarmed = false
 
     var shownLink: InterceptedLink? { isVisible ? presentations.last?.link : nil }
@@ -62,7 +68,9 @@ private final class FakePicker: PickerPresenting {
 
     func updatePendingCount(_ count: Int) { pendingUpdates.append(count) }
 
-    func updateURL(_ url: URL, forLinkID linkID: UUID) {}
+    func updateURL(_ url: URL, forLinkID linkID: UUID) {
+        urlUpdates.append(URLUpdate(url: url, linkID: linkID))
+    }
 
     func apply(_ settings: PickerSettings) {}
 
@@ -497,5 +505,202 @@ struct LinkCoordinatorColdLaunchTests {
             try? await Task.sleep(for: .milliseconds(10))
         }
         #expect(ran)
+    }
+}
+
+// MARK: - Wave 2 Fakes & Tests
+
+@MainActor
+private final class FakeConfig: ConfigProviding {
+    struct AppendFailure: Error {}
+
+    var config: AppConfig
+    var loadError: ConfigLoadError? = nil
+    let fileURL = URL(fileURLWithPath: "/tmp/fake-config.toml")
+    private(set) var appendedRules: [RoutingRule] = []
+    var shouldThrowOnAppend = false
+
+    init(_ config: AppConfig = AppConfig()) {
+        self.config = config
+    }
+
+    func addObserver(_ observer: @escaping @MainActor (AppConfig) -> Void) {
+        observer(config)
+    }
+
+    func start() {}
+
+    func update(_ change: (inout AppConfig) -> Void) throws {
+        change(&config)
+    }
+
+    func appendRule(_ rule: RoutingRule) throws {
+        if shouldThrowOnAppend { throw AppendFailure() }
+        appendedRules.append(rule)
+        config.rules.append(rule)
+    }
+}
+
+private final class FakeResolver: ShortLinkResolving, @unchecked Sendable {
+    let canResolvePredicate: @Sendable (URL) -> Bool
+    let resolveHandler: @Sendable (URL) async -> URL?
+
+    init(
+        canResolve: @escaping @Sendable (URL) -> Bool = { $0.host == "bit.ly" },
+        resolve: @escaping @Sendable (URL) async -> URL?
+    ) {
+        self.canResolvePredicate = canResolve
+        self.resolveHandler = resolve
+    }
+
+    func canResolve(_ url: URL) -> Bool { canResolvePredicate(url) }
+    func resolve(_ url: URL) async -> URL? { await resolveHandler(url) }
+}
+
+@Suite("LinkCoordinator Wave 2")
+@MainActor
+struct LinkCoordinatorWave2Tests {
+    @Test func resolvesShortLinkAsynchronouslyCleansAndOpensResolvedURL() async {
+        let browsers = FakeBrowsers([safari, chrome])
+        let launcher = FakeLauncher()
+        let picker = FakePicker()
+        let config = FakeConfig()
+        let resolver = FakeResolver { _ in
+            try? await Task.sleep(for: .milliseconds(20))
+            return URL(string: "https://example.com/article?utm_source=twitter&id=9")!
+        }
+
+        let coordinator = LinkCoordinator(
+            browsers: browsers,
+            launcher: launcher,
+            picker: picker,
+            history: RecentLinksStore(),
+            config: config,
+            resolver: resolver,
+            cleaner: URLCleaner()
+        )
+
+        let shortLink = InterceptedLink(url: URL(string: "https://bit.ly/abc")!, receivedAt: t0)
+        coordinator.handle(shortLink)
+
+        // Picker is shown immediately with the original short link, never delayed.
+        #expect(picker.presentations.count == 1)
+        #expect(picker.shownLink?.url.absoluteString == "https://bit.ly/abc")
+        #expect(picker.urlUpdates.isEmpty)
+
+        // Wait for async resolution to update the picker.
+        for _ in 0..<100 where picker.urlUpdates.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        let expectedURL = URL(string: "https://example.com/article?id=9")!
+        #expect(picker.urlUpdates == [.init(url: expectedURL, linkID: shortLink.id)])
+        #expect(coordinator.current?.url == expectedURL)
+
+        // Opening uses the resolved and cleaned URL.
+        picker.decide(.open(chrome, .default))
+        #expect(launcher.launches == [.init(url: expectedURL, target: chrome, options: .default)])
+    }
+
+    @Test func skipsResolutionWhenUnshortenLinksIsDisabled() async {
+        var cfg = AppConfig()
+        cfg.general.unshortenLinks = false
+        let config = FakeConfig(cfg)
+        let picker = FakePicker()
+        let resolver = FakeResolver { _ in
+            URL(string: "https://example.com/expanded")!
+        }
+
+        let coordinator = LinkCoordinator(
+            browsers: FakeBrowsers([safari]),
+            launcher: FakeLauncher(),
+            picker: picker,
+            history: RecentLinksStore(),
+            config: config,
+            resolver: resolver
+        )
+
+        coordinator.handle(InterceptedLink(url: URL(string: "https://bit.ly/abc")!, receivedAt: t0))
+        try? await Task.sleep(for: .milliseconds(50))
+        #expect(picker.urlUpdates.isEmpty)
+        #expect(coordinator.current?.url.absoluteString == "https://bit.ly/abc")
+    }
+
+    @Test func ignoresLateResolutionAfterUserDismissed() async {
+        let picker = FakePicker()
+        let resolver = FakeResolver { _ in
+            try? await Task.sleep(for: .milliseconds(60))
+            return URL(string: "https://example.com/late")!
+        }
+
+        let coordinator = LinkCoordinator(
+            browsers: FakeBrowsers([safari]),
+            launcher: FakeLauncher(),
+            picker: picker,
+            history: RecentLinksStore(),
+            config: FakeConfig(),
+            resolver: resolver
+        )
+
+        coordinator.handle(InterceptedLink(url: URL(string: "https://bit.ly/slow")!, receivedAt: t0))
+        picker.decide(.dismissed)
+
+        try? await Task.sleep(for: .milliseconds(100))
+        #expect(picker.urlUpdates.isEmpty)
+    }
+
+    @Test func openAlwaysAppendsRuleAndOpens() {
+        let config = FakeConfig()
+        let launcher = FakeLauncher()
+        let picker = FakePicker()
+        let workChrome = BrowserTarget(
+            bundleID: "com.google.Chrome",
+            appName: "Google Chrome",
+            appURL: URL(fileURLWithPath: "/Applications/Google Chrome.app"),
+            profile: BrowserProfile(id: "Profile 1", name: "Work")
+        )
+
+        let coordinator = LinkCoordinator(
+            browsers: FakeBrowsers([workChrome]),
+            launcher: launcher,
+            picker: picker,
+            history: RecentLinksStore(),
+            config: config
+        )
+
+        let link = InterceptedLink(url: URL(string: "https://Docs.GitHub.com/en/actions")!, receivedAt: t0)
+        coordinator.handle(link)
+        picker.decide(.openAlways(workChrome, LaunchOptions(inBackground: true)))
+
+        #expect(config.appendedRules == [
+            RoutingRule(
+                name: "docs.github.com -> Google Chrome - Work",
+                host: "docs.github.com",
+                target: workChrome.id
+            ),
+        ])
+        #expect(launcher.launches == [.init(url: link.url, target: workChrome, options: LaunchOptions(inBackground: true))])
+    }
+
+    @Test func openAlwaysStillOpensWhenAppendRuleFails() {
+        let config = FakeConfig()
+        config.shouldThrowOnAppend = true
+        let launcher = FakeLauncher()
+        let picker = FakePicker()
+
+        let coordinator = LinkCoordinator(
+            browsers: FakeBrowsers([safari]),
+            launcher: launcher,
+            picker: picker,
+            history: RecentLinksStore(),
+            config: config
+        )
+
+        let link = InterceptedLink(url: URL(string: "https://example.com/page")!, receivedAt: t0)
+        coordinator.handle(link)
+        picker.decide(.openAlways(safari, .default))
+
+        #expect(config.appendedRules.isEmpty)
+        #expect(launcher.launches == [.init(url: link.url, target: safari, options: .default)])
     }
 }
