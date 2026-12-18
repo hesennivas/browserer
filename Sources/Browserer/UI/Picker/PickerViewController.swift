@@ -297,6 +297,13 @@ final class PickerViewController: NSViewController {
         applyFilterAndReload(notifySizeChange: false)
     }
 
+    /// Re-renders the URL bar of the shown link, e.g. once the public suffix list has loaded.
+    /// Only the host emphasis depends on it, so the panel size does not change.
+    func refreshURLBar(psl: PublicSuffixList?) {
+        guard let currentLink else { return }
+        updateURLBar(for: currentLink.url, psl: psl)
+    }
+
     func updatePendingCount(_ count: Int) {
         pendingCount = max(0, count)
         if pendingCount > 0 {

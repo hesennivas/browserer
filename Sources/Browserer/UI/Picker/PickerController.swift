@@ -179,28 +179,37 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         }
     }
 
+    /// Loads and parses the bundled list off the main actor. Started from `init`, which runs in
+    /// `applicationWillFinishLaunching`, so it overlaps the rest of launch. The bundle lookup happens
+    /// in the background too, keeping the main actor free of file system work.
     private func startLoadingPublicSuffixListIfNeeded() {
         guard !hasStartedPSLLoad else { return }
         hasStartedPSLLoad = true
 
-        let resourceURL = Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat")
-        guard let resourceURL else {
-            logger.debug("public_suffix_list.dat not found in bundle; using fallback eTLD+1 heuristic")
-            return
-        }
-
         let logger = self.logger
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
+            guard let resourceURL = Bundle.main.url(forResource: "public_suffix_list", withExtension: "dat") else {
+                logger.debug("public_suffix_list.dat not found in bundle; using fallback eTLD+1 heuristic")
+                return
+            }
             do {
                 let text = try String(contentsOf: resourceURL, encoding: .utf8)
                 let parsed = PublicSuffixList(parsing: text)
                 await MainActor.run { [weak self] in
-                    self?.publicSuffixList = parsed
+                    self?.publicSuffixListDidLoad(parsed)
                     logger.debug("Loaded PublicSuffixList with \(parsed.ruleCount, privacy: .public) rules")
                 }
             } catch {
                 logger.error("Failed to load PublicSuffixList: \(error.localizedDescription, privacy: .public)")
             }
+        }
+    }
+
+    private func publicSuffixListDidLoad(_ list: PublicSuffixList) {
+        publicSuffixList = list
+        // A link presented before the list arrived was rendered with the fallback heuristic.
+        if isVisible, !hasReportedDecision {
+            viewController?.refreshURLBar(psl: list)
         }
     }
 }
