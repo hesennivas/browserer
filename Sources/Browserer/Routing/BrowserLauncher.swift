@@ -5,8 +5,8 @@ import os
 /// Opens URLs in the chosen browser target without blocking the main actor.
 ///
 /// Standard opens go through `NSWorkspace.open(_:withApplicationAt:configuration:)`.
-/// Private window and profile launches spawn the browser's executable directly with family-specific
-/// CLI flags so already-running Chromium and Firefox instances honor them.
+/// Private window and profile launches pass family-specific command-line flags through LaunchServices
+/// (see `openWithArguments`).
 @MainActor
 final class BrowserLauncher: BrowserLaunching {
     private let logger = Logger(subsystem: "app.browserer.Browserer", category: "BrowserLauncher")
@@ -21,7 +21,7 @@ final class BrowserLauncher: BrowserLaunching {
         }
 
         if let arguments = family.launchArguments(for: url, profileID: target.profile?.id, options: options) {
-            launchDirectProcess(url: url, target: target, arguments: arguments, options: options)
+            openWithArguments(arguments, target: target, options: options)
             return
         }
 
@@ -43,38 +43,25 @@ final class BrowserLauncher: BrowserLaunching {
         }
     }
 
-    private func launchDirectProcess(
-        url: URL,
-        target: BrowserTarget,
-        arguments: [String],
-        options: LaunchOptions
-    ) {
-        let appURL = target.appURL
+    /// Launches through LaunchServices with command-line arguments, so the browser stays its own
+    /// responsible process (permission prompts are attributed to it, not to Browserer).
+    ///
+    /// A running browser never sees arguments sent to its existing instance, so in that case a new
+    /// instance is requested: Chromium and Firefox forward the arguments to the running instance over
+    /// their own IPC and the new process exits.
+    private func openWithArguments(_ arguments: [String], target: BrowserTarget, options: LaunchOptions) {
+        let config = NSWorkspace.OpenConfiguration()
+        config.activates = !options.inBackground
+        config.arguments = arguments
+        config.createsNewApplicationInstance = !NSRunningApplication
+            .runningApplications(withBundleIdentifier: target.bundleID).isEmpty
+
         let bundleID = target.bundleID
         let logger = self.logger
-
-        Task.detached(priority: .userInitiated) {
-            guard let executableURL = Bundle(url: appURL)?.executableURL else {
+        NSWorkspace.shared.openApplication(at: target.appURL, configuration: config) { _, error in
+            if let error {
                 logger.error(
-                    "Could not resolve executable for \(bundleID, privacy: .public); falling back to NSWorkspace"
-                )
-                await MainActor.run { [weak self] in
-                    self?.openViaWorkspace(url: url, target: target, options: options)
-                }
-                return
-            }
-
-            let process = Process()
-            process.executableURL = executableURL
-            process.arguments = arguments
-            process.standardOutput = FileHandle.nullDevice
-            process.standardError = FileHandle.nullDevice
-
-            do {
-                try process.run()
-            } catch {
-                logger.error(
-                    "Direct process launch failed for \(bundleID, privacy: .public): \(error.localizedDescription, privacy: .public)"
+                    "Failed to launch \(bundleID, privacy: .public) with arguments: \(error.localizedDescription, privacy: .public)"
                 )
             }
         }

@@ -384,8 +384,7 @@ private final class DirectoryWatcher: @unchecked Sendable {
         }
 
         let flags = FSEventStreamCreateFlags(
-            kFSEventStreamCreateFlagFileEvents
-                | kFSEventStreamCreateFlagIgnoreSelf
+            kFSEventStreamCreateFlagIgnoreSelf
                 | kFSEventStreamCreateFlagUseCFTypes
         )
 
