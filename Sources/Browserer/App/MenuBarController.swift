@@ -14,15 +14,18 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     private let coordinator: LinkCoordinator
     private let browsers: any BrowserProviding
+    /// Wave 2 (2B): Settings window and recent-links options read and write through this.
+    private let config: any ConfigProviding
     private var history: RecentLinksStore { coordinator.history }
 
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private var isSettingDefaultBrowser = false
 
-    init(coordinator: LinkCoordinator, browsers: any BrowserProviding) {
+    init(coordinator: LinkCoordinator, browsers: any BrowserProviding, config: any ConfigProviding) {
         self.coordinator = coordinator
         self.browsers = browsers
+        self.config = config
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false

@@ -8,6 +8,7 @@ import os
 @MainActor
 final class URLInterceptor: NSObject, LinkIntercepting {
     private let cleaner: any URLCleaning
+    var cleansURLs = true
     private let logger = Logger(subsystem: "app.browserer.Browserer", category: "URLInterceptor")
     private var handler: (@MainActor (InterceptedLink) -> Void)?
     private var isInstalled = false
@@ -79,13 +80,26 @@ final class URLInterceptor: NSObject, LinkIntercepting {
     }
 
     private func deliver(originalURL: URL, sourceBundleID: String?) {
-        let cleaned = cleaner.clean(originalURL)
+        let cleaned = cleansURLs ? cleaner.clean(originalURL) : originalURL
         let link = InterceptedLink(
             url: cleaned,
             originalURL: originalURL,
-            sourceBundleID: sourceBundleID
+            sourceBundleID: sourceBundleID,
+            heldModifiers: Self.currentModifiers()
         )
         handler?(link)
+    }
+
+    /// Modifier keys physically held right now (the user's click that produced this event).
+    private static func currentModifiers() -> Set<ModifierKey> {
+        let flags = NSEvent.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        var keys: Set<ModifierKey> = []
+        if flags.contains(.shift) { keys.insert(.shift) }
+        if flags.contains(.control) { keys.insert(.control) }
+        if flags.contains(.option) { keys.insert(.option) }
+        if flags.contains(.command) { keys.insert(.command) }
+        if flags.contains(.function) { keys.insert(.function) }
+        return keys
     }
 
     private func resolveSenderBundleID(from event: NSAppleEventDescriptor) -> String? {

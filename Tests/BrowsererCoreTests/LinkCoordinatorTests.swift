@@ -7,12 +7,14 @@ import Testing
 @MainActor
 private final class FakeBrowsers: BrowserProviding {
     var targets: [BrowserTarget]
+    var allTargets: [BrowserTarget] { targets }
     var onChange: (@MainActor () -> Void)?
     private(set) var started = false
 
     init(_ targets: [BrowserTarget]) { self.targets = targets }
 
     func start() { started = true }
+    func apply(_ settings: TargetSettings) {}
 
     func replaceTargets(_ newTargets: [BrowserTarget]) {
         targets = newTargets
@@ -60,6 +62,10 @@ private final class FakePicker: PickerPresenting {
 
     func updatePendingCount(_ count: Int) { pendingUpdates.append(count) }
 
+    func updateURL(_ url: URL, forLinkID linkID: UUID) {}
+
+    func apply(_ settings: PickerSettings) {}
+
     func dismiss() { isVisible = false }
 
     /// Simulates the user acting on the shown link: the panel hides, then reports.
@@ -81,6 +87,8 @@ private final class ImmediatelyDismissingPicker: PickerPresenting {
         onDecision?(.dismissed)
     }
     func updatePendingCount(_ count: Int) {}
+    func updateURL(_ url: URL, forLinkID linkID: UUID) {}
+    func apply(_ settings: PickerSettings) {}
     func dismiss() {}
 }
 
@@ -249,7 +257,7 @@ struct LinkCoordinatorTests {
     }
 
     @Test func suppressesDuplicateOfRoutedLink() {
-        let h = Harness(route: { _ in firefox })
+        let h = Harness(route: { RouteDecision(target: firefox, url: $0.url, rule: nil) })
         h.coordinator.handle(link("a", at: 0))
         h.coordinator.handle(link("a", at: 0.3))
         h.coordinator.handle(link("a", at: 2))
@@ -258,7 +266,7 @@ struct LinkCoordinatorTests {
     }
 
     @Test func routeBypassesPicker() {
-        let h = Harness(route: { $0.url.path() == "/routed" ? firefox : nil })
+        let h = Harness(route: { $0.url.path() == "/routed" ? RouteDecision(target: firefox, url: $0.url, rule: nil) : nil })
         let routed = link("routed", at: 0)
         h.coordinator.handle(routed)
 
@@ -272,7 +280,7 @@ struct LinkCoordinatorTests {
     }
 
     @Test func routedLinkDoesNotQueueBehindVisiblePicker() {
-        let h = Harness(route: { $0.url.path() == "/routed" ? firefox : nil })
+        let h = Harness(route: { $0.url.path() == "/routed" ? RouteDecision(target: firefox, url: $0.url, rule: nil) : nil })
         let shown = link("shown", at: 0)
         h.coordinator.handle(shown)
         h.coordinator.handle(link("routed", at: 5))

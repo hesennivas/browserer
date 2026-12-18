@@ -18,8 +18,9 @@ import Foundation
 /// presents it with whatever targets exist. Once the provider has reported, links never wait.
 @MainActor
 public final class LinkCoordinator {
-    /// Picks a target without asking the user, or returns nil to show the picker.
-    public typealias Route = @MainActor (InterceptedLink) -> BrowserTarget?
+    /// Picks a target (and possibly a rewritten URL) without asking the user, or returns nil to
+    /// show the picker.
+    public typealias Route = @MainActor (InterceptedLink) -> RouteDecision?
     /// Runs `work` on the main actor after `delay`.
     public typealias Scheduler = @MainActor (_ delay: Duration, _ work: @escaping @MainActor () -> Void) -> Void
 
@@ -38,6 +39,10 @@ public final class LinkCoordinator {
     private let picker: any PickerPresenting
     private var queue: BurstQueue
     private let route: Route
+    /// Wave 2 (2A): `.openAlways` appends a rule here; `unshorten_links` is read from it.
+    private let config: (any ConfigProviding)?
+    /// Wave 2 (2A): resolves the shown link's short URL in the background and updates the picker.
+    private let resolver: (any ShortLinkResolving)?
     private let targetWaitTimeout: Duration
     private let schedule: Scheduler
 
@@ -64,6 +69,8 @@ public final class LinkCoordinator {
         picker: any PickerPresenting,
         queue: BurstQueue = BurstQueue(),
         history: RecentLinksStore,
+        config: (any ConfigProviding)? = nil,
+        resolver: (any ShortLinkResolving)? = nil,
         route: @escaping Route = { _ in nil },
         targetWaitTimeout: Duration = defaultTargetWaitTimeout,
         schedule: @escaping Scheduler = mainScheduler
@@ -74,6 +81,8 @@ public final class LinkCoordinator {
         self.queue = queue
         self.history = history
         self.route = route
+        self.config = config
+        self.resolver = resolver
         self.targetWaitTimeout = targetWaitTimeout
         self.schedule = schedule
 
@@ -92,8 +101,10 @@ public final class LinkCoordinator {
     public func handle(_ link: InterceptedLink) {
         guard queue.admit(link) else { return }
 
-        if let target = route(link) {
-            open(link, in: target)
+        if let decision = route(link) {
+            var routed = link
+            routed.url = decision.url
+            open(routed, in: decision.target)
             return
         }
 
@@ -160,7 +171,8 @@ public final class LinkCoordinator {
         current = nil
 
         switch decision {
-        case let .open(target, options):
+        case let .open(target, options), let .openAlways(target, options):
+            // Wave 2 (2A): persist a rule for `.openAlways` before opening.
             open(link, in: target, options: options)
         case .copied, .dismissed:
             break

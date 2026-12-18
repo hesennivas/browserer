@@ -6,6 +6,7 @@ import os
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let log = Logger(subsystem: "app.browserer.Browserer", category: "launch")
 
+    private var config: (any ConfigProviding)?
     private var browsers: (any BrowserProviding)?
     private var picker: (any PickerPresenting)?
     private var interceptor: (any LinkIntercepting)?
@@ -18,16 +19,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var didFinishLaunching = false
 
     func applicationWillFinishLaunching(_ notification: Notification) {
+        // The config is small and needed before the first link: load it synchronously.
+        let config = Composition.makeConfigStore()
+        config.start()
+
         let browsers = Composition.makeBrowserProvider()
         let picker = Composition.makePicker(browsers: browsers)
+        let rules = Composition.makeRuleEngine()
         let coordinator = LinkCoordinator(
             browsers: browsers,
             launcher: Composition.makeLauncher(),
             picker: picker,
             history: RecentLinksStore(),
-            // Wave 2 plugs the rule engine in here.
-            route: { _ in nil }
+            config: config,
+            resolver: Composition.makeShortLinkResolver(),
+            route: { [unowned config, unowned browsers] link in
+                rules.route(link, config: config.config, targets: browsers.allTargets)
+            }
         )
+        self.config = config
         self.browsers = browsers
         self.picker = picker
         self.coordinator = coordinator
@@ -38,6 +48,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.receive(link)
         }
         self.interceptor = interceptor
+
+        // Called now with the loaded config, then on every change (Settings, file edits).
+        config.addObserver { [weak self] config in
+            self?.apply(config)
+        }
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
@@ -71,6 +86,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Private
 
+    private func apply(_ config: AppConfig) {
+        interceptor?.cleansURLs = config.general.stripTrackingParams
+        browsers?.apply(config.targets)
+        picker?.apply(PickerSettings(position: config.general.pickerPosition, hotkeys: config.hotkeyMap))
+        menuBar?.isStatusItemVisible = config.general.showMenuBarIcon
+    }
+
     private func receive(_ link: InterceptedLink) {
         if didFinishLaunching {
             coordinator?.handle(link)
@@ -80,10 +102,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func installMenuBar() {
-        guard menuBar == nil, let coordinator, let browsers else { return }
-        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers)
-        // Wave 2 reads `show_menu_bar_icon` from the config here.
-        menuBar.isStatusItemVisible = true
+        guard menuBar == nil, let coordinator, let browsers, let config else { return }
+        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers, config: config)
+        menuBar.isStatusItemVisible = config.config.general.showMenuBarIcon
         self.menuBar = menuBar
 
         if let uptime = ProcessInfo.processInfo.uptimeSinceProcessStart {

@@ -119,13 +119,23 @@ public struct InterceptedLink: Hashable, Identifiable, Sendable {
     /// Bundle identifier of the app the link was clicked in, when it could be resolved.
     public let sourceBundleID: String?
     public let receivedAt: Date
+    /// Modifier keys held when the link arrived (used for the force-picker override).
+    public let heldModifiers: Set<ModifierKey>
 
-    public init(id: UUID = UUID(), url: URL, originalURL: URL? = nil, sourceBundleID: String? = nil, receivedAt: Date = Date()) {
+    public init(
+        id: UUID = UUID(),
+        url: URL,
+        originalURL: URL? = nil,
+        sourceBundleID: String? = nil,
+        receivedAt: Date = Date(),
+        heldModifiers: Set<ModifierKey> = []
+    ) {
         self.id = id
         self.url = url
         self.originalURL = originalURL ?? url
         self.sourceBundleID = sourceBundleID
         self.receivedAt = receivedAt
+        self.heldModifiers = heldModifiers
     }
 }
 
@@ -163,6 +173,15 @@ public enum PickerPosition: String, Hashable, Sendable, Codable, CaseIterable {
     case center
 }
 
+/// A modifier key, as named in `config.toml`.
+public enum ModifierKey: String, Hashable, Sendable, Codable, CaseIterable {
+    case shift
+    case control
+    case option
+    case command
+    case function = "fn"
+}
+
 /// The `[general]` table.
 public struct GeneralSettings: Hashable, Sendable, Codable {
     public var pickerPosition: PickerPosition = .cursor
@@ -170,6 +189,12 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
     public var stripTrackingParams = true
     public var unshortenLinks = true
     public var launchAtLogin = false
+    /// Holding this key while clicking a link skips the rules and always shows the picker.
+    /// `nil` (`"none"` in the file) disables the override.
+    public var forcePickerModifier: ModifierKey? = .option
+    /// Built-in hand-off of meeting/design/music links to their native apps (Zoom, Figma, ...),
+    /// applied after the user's own rules when the app is installed.
+    public var nativeAppHandoff = true
 
     public init() {}
 
@@ -179,6 +204,8 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
         case stripTrackingParams = "strip_tracking_params"
         case unshortenLinks = "unshorten_links"
         case launchAtLogin = "launch_at_login"
+        case forcePickerModifier = "force_picker_modifier"
+        case nativeAppHandoff = "native_app_handoff"
     }
 
     /// Missing keys keep their defaults so a partial config file stays valid.
@@ -190,6 +217,57 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
         stripTrackingParams = try c.decodeIfPresent(Bool.self, forKey: .stripTrackingParams) ?? d.stripTrackingParams
         unshortenLinks = try c.decodeIfPresent(Bool.self, forKey: .unshortenLinks) ?? d.unshortenLinks
         launchAtLogin = try c.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? d.launchAtLogin
+        if let raw = try c.decodeIfPresent(String.self, forKey: .forcePickerModifier) {
+            if raw == "none" {
+                forcePickerModifier = nil
+            } else if let key = ModifierKey(rawValue: raw) {
+                forcePickerModifier = key
+            } else {
+                throw DecodingError.dataCorruptedError(
+                    forKey: .forcePickerModifier, in: c,
+                    debugDescription: "expected one of none, \(ModifierKey.allCases.map(\.rawValue).joined(separator: ", "))"
+                )
+            }
+        } else {
+            forcePickerModifier = d.forcePickerModifier
+        }
+        nativeAppHandoff = try c.decodeIfPresent(Bool.self, forKey: .nativeAppHandoff) ?? d.nativeAppHandoff
+    }
+
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(pickerPosition, forKey: .pickerPosition)
+        try c.encode(showMenuBarIcon, forKey: .showMenuBarIcon)
+        try c.encode(stripTrackingParams, forKey: .stripTrackingParams)
+        try c.encode(unshortenLinks, forKey: .unshortenLinks)
+        try c.encode(launchAtLogin, forKey: .launchAtLogin)
+        try c.encode(forcePickerModifier?.rawValue ?? "none", forKey: .forcePickerModifier)
+        try c.encode(nativeAppHandoff, forKey: .nativeAppHandoff)
+    }
+}
+
+/// The `[targets]` table: which targets the picker lists, and in what order.
+public struct TargetSettings: Hashable, Sendable, Codable {
+    /// Targets in picker order. Targets not listed follow, in default order.
+    public var order: [TargetID] = []
+    /// Targets never shown in the picker (rules may still route to them).
+    public var hidden: [TargetID] = []
+    /// Extra folders scanned for apps, besides the apps LaunchServices knows. `~` is expanded.
+    public var appFolders: [String] = []
+
+    public init() {}
+
+    enum CodingKeys: String, CodingKey {
+        case order
+        case hidden
+        case appFolders = "app_folders"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        order = try c.decodeIfPresent([TargetID].self, forKey: .order) ?? []
+        hidden = try c.decodeIfPresent([TargetID].self, forKey: .hidden) ?? []
+        appFolders = try c.decodeIfPresent([String].self, forKey: .appFolders) ?? []
     }
 }
 
@@ -198,6 +276,7 @@ public struct AppConfig: Hashable, Sendable, Codable {
     public var general = GeneralSettings()
     /// Single-key picker hotkeys keyed by `TargetID.rawValue`.
     public var hotkeys: [String: String] = [:]
+    public var targets = TargetSettings()
     public var rules: [RoutingRule] = []
 
     public init() {}
@@ -205,6 +284,7 @@ public struct AppConfig: Hashable, Sendable, Codable {
     enum CodingKeys: String, CodingKey {
         case general
         case hotkeys
+        case targets
         case rules
     }
 
@@ -212,6 +292,17 @@ public struct AppConfig: Hashable, Sendable, Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         general = try c.decodeIfPresent(GeneralSettings.self, forKey: .general) ?? GeneralSettings()
         hotkeys = try c.decodeIfPresent([String: String].self, forKey: .hotkeys) ?? [:]
+        targets = try c.decodeIfPresent(TargetSettings.self, forKey: .targets) ?? TargetSettings()
         rules = try c.decodeIfPresent([RoutingRule].self, forKey: .rules) ?? []
+    }
+
+    /// `hotkeys` as typed values; entries with an invalid id or not exactly one character are skipped.
+    public var hotkeyMap: [TargetID: Character] {
+        var map: [TargetID: Character] = [:]
+        for (raw, key) in hotkeys {
+            guard let id = TargetID(rawValue: raw), key.count == 1, let char = key.first else { continue }
+            map[id] = char
+        }
+        return map
     }
 }

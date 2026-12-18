@@ -19,7 +19,12 @@ protocol BrowserIconProviding: AnyObject {
 @MainActor
 final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     private(set) var targets: [BrowserTarget] = []
+    /// Wave 2 (2A): include hidden targets and native hand-off apps; apply the user's order.
+    var allTargets: [BrowserTarget] { targets }
     var onChange: (@MainActor () -> Void)?
+
+    /// Wave 2 (2A): apply order, hidden targets and extra app folders.
+    func apply(_ settings: TargetSettings) {}
 
     /// Optional additional folders to scan and watch for `.app` bundles.
     var extraSearchFolders: [URL] = [] {

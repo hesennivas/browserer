@@ -110,6 +110,14 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         #endif
     }
 
+    func apply(_ settings: PickerSettings) {
+        position = settings.position
+        hotkeyOverrides = settings.hotkeys
+    }
+
+    /// Wave 2 (2B): update the URL bar in place when the shown link's short link resolves.
+    func updateURL(_ url: URL, forLinkID linkID: UUID) {}
+
     func updatePendingCount(_ count: Int) {
         pendingCount = max(0, count)
         viewController?.updatePendingCount(pendingCount)
