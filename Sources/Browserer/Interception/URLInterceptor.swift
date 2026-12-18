@@ -10,6 +10,7 @@ final class URLInterceptor: NSObject, LinkIntercepting {
     private let cleaner: any URLCleaning
     var cleansURLs = true
     private let logger = Logger(subsystem: "app.browserer.Browserer", category: "URLInterceptor")
+    private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Interception")
     private var handler: (@MainActor (InterceptedLink) -> Void)?
     private var isInstalled = false
 
@@ -54,6 +55,7 @@ final class URLInterceptor: NSObject, LinkIntercepting {
 
     @objc
     private func handleGetURL(_ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
+        signposter.emitEvent("LinkReceived", "kAEGetURL")
         guard let rawString = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject))?.stringValue,
               let originalURL = URL(string: rawString)
         else {
@@ -67,6 +69,7 @@ final class URLInterceptor: NSObject, LinkIntercepting {
 
     @objc
     private func handleOpenDocuments(_ event: NSAppleEventDescriptor, withReplyEvent replyEvent: NSAppleEventDescriptor) {
+        signposter.emitEvent("LinkReceived", "kAEOpenDocuments")
         guard let directObject = event.paramDescriptor(forKeyword: AEKeyword(keyDirectObject)) else {
             logger.warning("Received kAEOpenDocuments without direct object")
             return
