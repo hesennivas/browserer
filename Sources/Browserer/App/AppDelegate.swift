@@ -88,7 +88,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func apply(_ config: AppConfig) {
         interceptor?.cleansURLs = config.general.stripTrackingParams
-        browsers?.apply(config.targets)
+        browsers?.apply(config.targets, extraBundleIDs: Set(config.rules.map(\.target.bundleID)))
         picker?.apply(PickerSettings(position: config.general.pickerPosition, hotkeys: config.hotkeyMap))
         menuBar?.isStatusItemVisible = config.general.showMenuBarIcon
     }

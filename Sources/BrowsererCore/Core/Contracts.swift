@@ -38,8 +38,10 @@ public protocol BrowserProviding: AnyObject {
     var onChange: (@MainActor () -> Void)? { get set }
     /// Performs the initial scan and starts watching for installs, removals and profile changes.
     func start()
-    /// Applies the `[targets]` table (order, hidden, extra app folders). Cheap when unchanged.
-    func apply(_ settings: TargetSettings)
+    /// Applies the `[targets]` table (order, hidden, extra app folders). `extraBundleIDs` are apps
+    /// that rules target by bundle id: they are looked up and kept in `allTargets` (never in
+    /// `targets` unless they are browsers). Cheap when unchanged.
+    func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>)
 }
 
 /// Opens a URL in a target.

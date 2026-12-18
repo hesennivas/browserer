@@ -11,7 +11,10 @@ protocol ProfileExpanding: Sendable {
 /// Provides cached pre-rendered icons for picker targets without touching disk on the hot path.
 @MainActor
 protocol BrowserIconProviding: AnyObject {
+    /// The app icon of the target's browser or app.
     func icon(for targetID: TargetID) -> NSImage?
+    /// The profile's avatar picture, for profile targets that have one.
+    func avatar(for targetID: TargetID) -> NSImage?
 }
 
 /// Discovers installed browsers off the main actor, pre-renders 32x32 @2x icons, watches
@@ -23,8 +26,11 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     var allTargets: [BrowserTarget] { targets }
     var onChange: (@MainActor () -> Void)?
 
-    /// Wave 2 (2A): apply order, hidden targets and extra app folders.
-    func apply(_ settings: TargetSettings) {}
+    /// Wave 2 (2A): apply order, hidden targets and extra app folders; resolve rule-targeted apps.
+    func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>) {}
+
+    /// Wave 2 (2A): pre-rendered profile avatar for a profile target, when the browser has one.
+    func avatar(for targetID: TargetID) -> NSImage? { nil }
 
     /// Optional additional folders to scan and watch for `.app` bundles.
     var extraSearchFolders: [URL] = [] {

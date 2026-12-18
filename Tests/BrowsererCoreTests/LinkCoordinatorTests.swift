@@ -14,7 +14,7 @@ private final class FakeBrowsers: BrowserProviding {
     init(_ targets: [BrowserTarget]) { self.targets = targets }
 
     func start() { started = true }
-    func apply(_ settings: TargetSettings) {}
+    func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>) {}
 
     func replaceTargets(_ newTargets: [BrowserTarget]) {
         targets = newTargets
