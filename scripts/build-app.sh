@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Builds build/Browserer.app from the Swift package, with the Settings helper in
-# Contents/Helpers/Browserer Settings.app.
+# Contents/Helpers/Browserer Settings.app. Release builds keep their debug symbols in
+# $OUT_DIR/dSYMs and ship stripped binaries.
 #
 # Environment:
 #   CONFIG         debug | release (default: release)
@@ -18,6 +19,7 @@ SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 OUT_DIR="${OUT_DIR:-$ROOT/build}"
 APP="$OUT_DIR/Browserer.app"
 HELPER="$APP/Contents/Helpers/Browserer Settings.app"
+DSYM_DIR="$OUT_DIR/dSYMs"
 PLIST_SRC="$ROOT/Config/Info.plist"
 HELPER_PLIST_SRC="$ROOT/Config/Settings-Info.plist"
 ENTITLEMENTS="$ROOT/Config/Browserer.entitlements"
@@ -55,6 +57,16 @@ if [[ -d "$ROOT/Resources" ]]; then
 fi
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf 'APPL????' > "$HELPER/Contents/PkgInfo"
+
+# Release: keep the symbols next to the app (for symbolicating crash reports), not inside it,
+# then strip local symbols from the shipped binaries. Debug builds stay unstripped.
+if [[ "$CONFIG" == "release" ]]; then
+    rm -rf "$DSYM_DIR"
+    mkdir -p "$DSYM_DIR"
+    dsymutil "$BIN_DIR/Browserer" -o "$DSYM_DIR/Browserer.app.dSYM"
+    dsymutil "$BIN_DIR/BrowsererSettings" -o "$DSYM_DIR/Browserer Settings.app.dSYM"
+    strip -x "$APP/Contents/MacOS/Browserer" "$HELPER/Contents/MacOS/BrowsererSettings"
+fi
 
 # Sign inside out: the nested helper first, then the app, with the same identity and options.
 sign_flags=(--force --sign "$SIGN_IDENTITY" --entitlements "$ENTITLEMENTS")
