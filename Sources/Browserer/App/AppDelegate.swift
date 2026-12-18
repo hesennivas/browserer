@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var interceptor: (any LinkIntercepting)?
     private var coordinator: LinkCoordinator?
     private var menuBar: MenuBarController?
+    /// Created after launch: talking to the login item service is not needed to handle links.
+    private var loginItems: LoginItemController?
 
     /// Links received before `applicationDidFinishLaunching`, typically the one that cold-launched
     /// the app. They are handled once the browser list is started and the picker is prewarmed.
@@ -93,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browsers?.apply(config.targets, extraBundleIDs: Set(config.rules.map(\.target.bundleID)))
         picker?.apply(PickerSettings(position: config.general.pickerPosition, hotkeys: config.hotkeyMap))
         menuBar?.isStatusItemVisible = config.general.showMenuBarIcon
+        loginItems?.apply(launchAtLogin: config.general.launchAtLogin)
     }
 
     private func receive(_ link: InterceptedLink) {
@@ -105,7 +108,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installMenuBar() {
         guard menuBar == nil, let coordinator, let browsers, let config else { return }
-        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers, config: config)
+        let loginItems = LoginItemController()
+        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers, config: config, loginItems: loginItems)
         menuBar.isStatusItemVisible = config.config.general.showMenuBarIcon
         self.menuBar = menuBar
 
@@ -113,6 +117,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             log.debug("ready \(uptime * 1000, format: .fixed(precision: 1)) ms after process start")
         }
 
+        // Reconciling the login item is an XPC round trip: do it once launch has settled.
+        DispatchQueue.main.async { [weak self, weak config] in
+            guard let self, let config else { return }
+            self.loginItems = loginItems
+            loginItems.apply(launchAtLogin: config.config.general.launchAtLogin)
+        }
     }
 }
 

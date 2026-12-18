@@ -15,16 +15,23 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let coordinator: LinkCoordinator
     private let browsers: any BrowserProviding
     private let config: any ConfigProviding
+    private let loginItems: LoginItemController
     private var history: RecentLinksStore { coordinator.history }
 
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private var isSettingDefaultBrowser = false
 
-    init(coordinator: LinkCoordinator, browsers: any BrowserProviding, config: any ConfigProviding) {
+    init(
+        coordinator: LinkCoordinator,
+        browsers: any BrowserProviding,
+        config: any ConfigProviding,
+        loginItems: LoginItemController
+    ) {
         self.coordinator = coordinator
         self.browsers = browsers
         self.config = config
+        self.loginItems = loginItems
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -88,6 +95,14 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let item = actionItem(ConfigErrorText.menuTitle(for: error), #selector(openConfigFile))
             item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Warning")
             item.toolTip = "\(error.description)\nThe last valid settings stay in effect. Click to open the file."
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
+
+        if loginItems.needsApproval {
+            let item = actionItem("Allow Browserer to Open at Login...", #selector(openLoginItemsSettings))
+            item.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: "Needs approval")
+            item.toolTip = "Open at login is on in Settings, but macOS is waiting for you to allow it in Login Items."
             menu.addItem(item)
             menu.addItem(.separator())
         }
@@ -243,6 +258,10 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
     }
     #endif
+
+    @objc private func openLoginItemsSettings() {
+        loginItems.openLoginItemsSettings()
+    }
 
     @objc private func openConfigFile() {
         if let message = ConfigFileActions.open(config.fileURL) {
