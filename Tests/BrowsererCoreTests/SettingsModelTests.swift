@@ -10,12 +10,14 @@ private final class StubConfigStore: ConfigProviding {
     var loadError: ConfigLoadError?
     let fileURL = URL(fileURLWithPath: "/tmp/browserer-tests/config.toml")
     var failWrites = false
+    var failWith: ConfigLoadError?
     private(set) var writes = 0
 
     func addObserver(_ observer: @escaping @MainActor (AppConfig) -> Void) { observer(config) }
     func start() {}
 
     func update(_ change: (inout AppConfig) -> Void) throws {
+        if let failWith { throw failWith }
         if failWrites { throw ConfigLoadError(message: "disk full") }
         change(&config)
         writes += 1
@@ -90,6 +92,16 @@ struct SettingsModelTests {
         store.failWrites = false
         #expect(model.edit { $0.general.unshortenLinks = false })
         #expect(model.writeError == nil)
+    }
+
+    @Test func writesRefusedWhileTheFileIsInvalidExplainWhy() {
+        let (model, store, _) = makeModel()
+        let error = ConfigLoadError(message: "expected a value", line: 4)
+        store.loadError = error
+        store.failWith = error
+        #expect(!model.edit { $0.general.unshortenLinks = false })
+        #expect(model.writeError == "Fix the error in config.toml (line 4: expected a value) before changing settings here.")
+        #expect(model.loadError == error)
     }
 
     @Test func picksUpExternalChanges() {

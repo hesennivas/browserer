@@ -87,6 +87,11 @@ public final class SettingsModel {
             writeError = nil
             configDidChange()
             return true
+        } catch let error as ConfigLoadError where error == store.loadError {
+            // The store refuses writes while the file on disk is invalid, so they cannot clobber it.
+            writeError = "Fix the error in config.toml (\(error.description)) before changing settings here."
+            configDidChange()
+            return false
         } catch {
             writeError = "Could not save config.toml: \(Self.describe(error))"
             return false
