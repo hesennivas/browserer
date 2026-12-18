@@ -101,10 +101,7 @@ public final class LinkCoordinator {
         picker.onDecision = { [weak self] decision in
             self?.pickerDidDecide(decision)
         }
-        // Chain rather than replace, so another component may also observe target changes.
-        let previousOnChange = browsers.onChange
-        browsers.onChange = { [weak self] in
-            previousOnChange?()
+        browsers.addChangeObserver { [weak self] in
             self?.targetsDidChange()
         }
     }

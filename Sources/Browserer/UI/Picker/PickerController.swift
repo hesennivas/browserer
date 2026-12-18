@@ -36,21 +36,16 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Picker")
     private let clock = ContinuousClock()
 
-    init(iconProvider: (any BrowserIconProviding)? = nil) {
+    init(targets: (any BrowserProviding)?, iconProvider: (any BrowserIconProviding)?) {
+        self.targetProvider = targets
         self.iconProvider = iconProvider
         super.init()
         startLoadingPublicSuffixListIfNeeded()
 
-        // The registry is both the icon and the target provider. Observing it here lets the rows be
-        // built while the panel is hidden instead of during `present`. Chained, not replaced: the
-        // coordinator chains its own handler after this one.
-        if let provider = iconProvider as? any BrowserProviding {
-            targetProvider = provider
-            let previous = provider.onChange
-            provider.onChange = { [weak self] in
-                previous?()
-                self?.prepareHiddenPanel()
-            }
+        // Observing the target list lets the rows be rebuilt while the panel is hidden instead of
+        // during `present`. Registered before the coordinator's observer, so it runs first.
+        targets?.addChangeObserver { [weak self] in
+            self?.prepareHiddenPanel()
         }
     }
 

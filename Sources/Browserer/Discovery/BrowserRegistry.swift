@@ -107,7 +107,7 @@ protocol BrowserIconProviding: AnyObject {
 final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     private(set) var targets: [BrowserTarget] = []
     private(set) var allTargets: [BrowserTarget] = []
-    var onChange: (@MainActor () -> Void)?
+    private var changeObservers: [@MainActor () -> Void] = []
 
     /// Optional additional folders to scan and watch for `.app` bundles.
     var extraSearchFolders: [URL] = [] {
@@ -148,6 +148,10 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
 
     func avatar(for targetID: TargetID) -> NSImage? {
         avatarCache[targetID]
+    }
+
+    func addChangeObserver(_ observer: @escaping @MainActor () -> Void) {
+        changeObservers.append(observer)
     }
 
     func start() {
@@ -221,7 +225,7 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
             logger.debug(
                 "BrowserRegistry published \(self.targets.count, privacy: .public) visible / \(self.allTargets.count, privacy: .public) total targets"
             )
-            onChange?()
+            for observer in changeObservers { observer() }
         }
     }
 

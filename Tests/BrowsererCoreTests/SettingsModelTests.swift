@@ -32,9 +32,9 @@ private final class StubConfigStore: ConfigProviding {
 private final class StubBrowsers: BrowserProviding {
     var allTargets: [BrowserTarget]
     var targets: [BrowserTarget] { allTargets }
-    var onChange: (@MainActor () -> Void)?
 
     init(_ targets: [BrowserTarget]) { self.allTargets = targets }
+    func addChangeObserver(_ observer: @escaping @MainActor () -> Void) {}
     func start() {}
     func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>) {}
 }

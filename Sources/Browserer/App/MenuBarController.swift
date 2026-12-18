@@ -36,10 +36,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         config.addObserver { [weak self] _ in
             self?.settingsWindow?.model.configDidChange()
         }
-        // Chained, not replaced: the picker and the coordinator observe target changes too.
-        let previousOnChange = browsers.onChange
-        browsers.onChange = { [weak self] in
-            previousOnChange?()
+        browsers.addChangeObserver { [weak self] in
             self?.settingsWindow?.model.targetsDidChange()
         }
 
