@@ -354,17 +354,16 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
             candidateURLs.append(contentsOf: NSWorkspace.shared.urlsForApplications(toOpen: httpsProbe))
         }
 
-        var extraFolderAppsByBundleID: [String: URL] = [:]
+        var extraFolderAppsByBundleID: [String: (url: URL, info: AppBundleInfo)] = [:]
         for folder in extraFolders {
             let folderApps = listAppBundles(in: folder)
             for appURL in folderApps {
-                if let bundle = Bundle(url: appURL), let id = bundle.bundleIdentifier, !id.isEmpty {
-                    if extraFolderAppsByBundleID[id] == nil {
-                        extraFolderAppsByBundleID[id] = appURL.standardizedFileURL
-                    }
-                    if bundleSupportsHTTPS(bundle: bundle) {
-                        candidateURLs.append(appURL)
-                    }
+                guard let info = readAppBundleInfo(at: appURL) else { continue }
+                if extraFolderAppsByBundleID[info.bundleID] == nil {
+                    extraFolderAppsByBundleID[info.bundleID] = (appURL.standardizedFileURL, info)
+                }
+                if info.supportsHTTPS {
+                    candidateURLs.append(appURL)
                 }
             }
         }
@@ -378,18 +377,15 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
             let appURL = rawURL.standardizedFileURL
             if appURL == ownBundleURL { continue }
 
-            guard let bundle = Bundle(url: appURL),
-                  let bundleID = bundle.bundleIdentifier,
-                  !bundleID.isEmpty
-            else { continue }
+            guard let info = readAppBundleInfo(at: appURL) else { continue }
+            let bundleID = info.bundleID
 
             if bundleID == ownBundleID || bundleID == "app.browserer.Browserer" {
                 continue
             }
 
-            let appName = displayName(for: bundle, appURL: appURL)
             let priority = locationPriority(for: appURL.path, homeAppsPath: homeAppsPath)
-            let candidate = DiscoveredApp(bundleID: bundleID, appName: appName, appURL: appURL, priority: priority)
+            let candidate = DiscoveredApp(bundleID: bundleID, appName: info.appName, appURL: appURL, priority: priority)
 
             if let existing = bestByBundleID[bundleID] {
                 if candidate.priority < existing.priority
@@ -472,15 +468,14 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
                 continue
             }
             let resolvedURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID)?.standardizedFileURL
-                ?? extraFolderAppsByBundleID[bundleID]
+                ?? extraFolderAppsByBundleID[bundleID]?.url
             guard let appURL = resolvedURL, appURL != ownBundleURL,
-                  let bundle = Bundle(url: appURL)
+                  let info = readAppBundleInfo(at: appURL)
             else { continue }
 
-            let appName = displayName(for: bundle, appURL: appURL)
             nativeApps.append(BrowserTarget(
                 bundleID: bundleID,
-                appName: appName,
+                appName: info.appName,
                 appURL: appURL,
                 profile: nil,
                 kind: .nativeApp
@@ -514,35 +509,48 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         return entries.filter { $0.pathExtension.lowercased() == "app" }
     }
 
-    private nonisolated static func bundleSupportsHTTPS(bundle: Bundle) -> Bool {
-        guard let urlTypes = bundle.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]] else {
-            return false
-        }
-
-        for entry in urlTypes {
-            if let schemes = entry["CFBundleURLSchemes"] as? [String],
-               schemes.contains(where: { $0.caseInsensitiveCompare("https") == .orderedSame })
-            {
-                return true
-            }
-        }
-        return false
+    private struct AppBundleInfo {
+        let bundleID: String
+        let appName: String
+        let supportsHTTPS: Bool
     }
 
-    private nonisolated static func displayName(for bundle: Bundle, appURL: URL) -> String {
-        if let display = bundle.localizedInfoDictionary?["CFBundleDisplayName"] as? String, !display.isEmpty {
-            return display
+    /// Reads `Contents/Info.plist` directly instead of calling `Bundle(url:)`, which permanently
+    /// retains every loaded third-party `CFBundle` and its `Info.plist` in a process-wide cache.
+    private nonisolated static func readAppBundleInfo(at appURL: URL) -> AppBundleInfo? {
+        autoreleasepool {
+            let plistURL = appURL.appendingPathComponent("Contents/Info.plist", isDirectory: false)
+            guard let data = try? Data(contentsOf: plistURL),
+                  let dict = (try? PropertyListSerialization.propertyList(from: data, options: [], format: nil)) as? [String: Any],
+                  let bundleID = dict["CFBundleIdentifier"] as? String,
+                  !bundleID.isEmpty
+            else {
+                return nil
+            }
+
+            let appName: String
+            if let display = dict["CFBundleDisplayName"] as? String, !display.isEmpty {
+                appName = display
+            } else if let name = dict["CFBundleName"] as? String, !name.isEmpty {
+                appName = name
+            } else {
+                appName = appURL.deletingPathExtension().lastPathComponent
+            }
+
+            var supportsHTTPS = false
+            if let urlTypes = dict["CFBundleURLTypes"] as? [[String: Any]] {
+                for entry in urlTypes {
+                    if let schemes = entry["CFBundleURLSchemes"] as? [String],
+                       schemes.contains(where: { $0.caseInsensitiveCompare("https") == .orderedSame })
+                    {
+                        supportsHTTPS = true
+                        break
+                    }
+                }
+            }
+
+            return AppBundleInfo(bundleID: bundleID, appName: appName, supportsHTTPS: supportsHTTPS)
         }
-        if let display = bundle.infoDictionary?["CFBundleDisplayName"] as? String, !display.isEmpty {
-            return display
-        }
-        if let name = bundle.localizedInfoDictionary?["CFBundleName"] as? String, !name.isEmpty {
-            return name
-        }
-        if let name = bundle.infoDictionary?["CFBundleName"] as? String, !name.isEmpty {
-            return name
-        }
-        return appURL.deletingPathExtension().lastPathComponent
     }
 
     private nonisolated static func locationPriority(for path: String, homeAppsPath: String) -> Int {
@@ -556,41 +564,40 @@ final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         return 3
     }
 
-    /// Pre-renders the app icon into a concrete 64x64 px (32x32 @2x) CGImage off the main thread
-    /// so the picker never invokes icon services or lazy drawing on the hot path.
+    /// Pre-renders the app icon into a concrete 64x64 px (32x32 @2x) sRGB BGRA8888 CGImage off
+    /// the main thread so the picker never invokes icon services or lazy drawing on the hot path
+    /// and avoids triggering extra `.deviceRGB` ColorSync LUT allocations.
     private nonisolated static func renderIcon(forAppAt appURL: URL) -> CGImage? {
         autoreleasepool {
             let icon = NSWorkspace.shared.icon(forFile: appURL.path)
             let pixelSize = 64
-            guard let rep = NSBitmapImageRep(
-                bitmapDataPlanes: nil,
-                pixelsWide: pixelSize,
-                pixelsHigh: pixelSize,
-                bitsPerSample: 8,
-                samplesPerPixel: 4,
-                hasAlpha: true,
-                isPlanar: false,
-                colorSpaceName: .deviceRGB,
+            let colorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+            let bitmapInfo = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+            guard let cgContext = CGContext(
+                data: nil,
+                width: pixelSize,
+                height: pixelSize,
+                bitsPerComponent: 8,
                 bytesPerRow: 0,
-                bitsPerPixel: 0
+                space: colorSpace,
+                bitmapInfo: bitmapInfo
             ) else {
                 return nil
             }
 
-            rep.size = NSSize(width: 32, height: 32)
+            cgContext.interpolationQuality = .high
+            let nsContext = NSGraphicsContext(cgContext: cgContext, flipped: false)
             NSGraphicsContext.saveGraphicsState()
             defer { NSGraphicsContext.restoreGraphicsState() }
-            guard let ctx = NSGraphicsContext(bitmapImageRep: rep) else { return nil }
-            NSGraphicsContext.current = ctx
-            ctx.imageInterpolation = .high
+            NSGraphicsContext.current = nsContext
             icon.draw(
-                in: NSRect(x: 0, y: 0, width: 32, height: 32),
+                in: NSRect(x: 0, y: 0, width: pixelSize, height: pixelSize),
                 from: .zero,
                 operation: .copy,
                 fraction: 1.0
             )
-            ctx.flushGraphics()
-            return rep.cgImage
+            cgContext.flush()
+            return cgContext.makeImage()
         }
     }
 
