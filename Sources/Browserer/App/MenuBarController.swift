@@ -117,6 +117,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(actionItem("Open Default Browser Settings...", #selector(openDefaultBrowserSettings)))
         menu.addItem(.separator())
 
+        if coordinator.isPaused {
+            menu.addItem(actionItem("Resume Pending Links (\(coordinator.pendingCount + 1))", #selector(resumePendingLinks)))
+            menu.addItem(.separator())
+        }
+
         let recent = NSMenuItem(title: "Recent Links", action: nil, keyEquivalent: "")
         recent.submenu = makeRecentLinksMenu()
         menu.addItem(recent)
@@ -129,6 +134,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     }
 
     // MARK: - Recent links
+
+    @objc private func resumePendingLinks() {
+        // Let the menu finish tracking before the picker takes key focus.
+        DispatchQueue.main.async { [weak self] in self?.coordinator.resume() }
+    }
 
     private func makeRecentLinksMenu() -> NSMenu {
         let submenu = NSMenu(title: "Recent Links")

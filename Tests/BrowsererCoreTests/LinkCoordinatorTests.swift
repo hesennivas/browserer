@@ -77,9 +77,13 @@ private final class FakePicker: PickerPresenting {
 
     func dismiss() { isVisible = false }
 
-    /// Simulates the user acting on the shown link: the panel hides, then reports.
+    /// Choices hide the panel. Focus loss lets the coordinator decide whether to hide it.
     func decide(_ decision: PickerDecision) {
-        isVisible = false
+        if case .interrupted = decision {
+            onDecision?(decision)
+            return
+        }
+        dismiss()
         onDecision?(decision)
     }
 }
@@ -208,6 +212,95 @@ struct LinkCoordinatorTests {
         #expect(h.launcher.launches == [.init(url: a.url, target: chrome, options: .default)])
     }
 
+    @Test func foregroundActivationKeepsEveryPromptIncludingTheLast() {
+        let h = Harness()
+        let burst = (1...5).map { link("burst\($0)", at: Double($0) * 0.2) }
+        for item in burst { h.coordinator.handle(item) }
+
+        for (index, item) in burst.enumerated() {
+            #expect(h.picker.shownLink == item)
+            #expect(h.coordinator.pendingCount == 4 - index)
+            h.picker.decide(.open(safari, .default))
+            if index < 4 {
+                h.picker.decide(.interrupted(frontmostBundleID: safari.bundleID))
+                h.picker.decide(.interrupted(frontmostBundleID: safari.bundleID))
+                #expect(h.picker.presentations.last?.pendingCount == 3 - index)
+                #expect(h.picker.presentations.last?.link == burst[index + 1])
+            }
+        }
+        #expect(h.launcher.launches.map(\.url) == burst.map(\.url))
+        #expect(h.history.entries.map(\.url) == burst.reversed().map(\.url))
+        #expect(h.picker.presentations.map(\.link) == burst)
+        #expect(h.coordinator.current == nil)
+        #expect(!h.picker.isVisible)
+    }
+
+    @Test func switchingAwayPausesUntilResumeAndEscapeStillSkipsOne() {
+        let h = Harness()
+        let (a, b, c) = (link("a", at: 0), link("b", at: 1), link("c", at: 2))
+        for item in [a, b, c] { h.coordinator.handle(item) }
+        h.picker.decide(.open(safari, .default))
+        h.picker.decide(.interrupted(frontmostBundleID: firefox.bundleID))
+        h.browsers.replaceTargets([chrome])
+        #expect(!h.picker.isVisible)
+        #expect(h.coordinator.isPaused)
+        #expect(h.coordinator.current == b)
+        #expect(h.coordinator.pendingCount == 1)
+
+        h.coordinator.resume()
+        #expect(h.picker.presentations.last == .init(link: b, targets: [chrome], pendingCount: 1))
+        h.picker.decide(.dismissed)
+        #expect(h.picker.shownLink == c)
+        h.picker.decide(.interrupted(frontmostBundleID: safari.bundleID))
+        #expect(h.coordinator.current == nil)
+        #expect(!h.coordinator.isPaused)
+    }
+
+    @Test func outsideClickPausesBurstAndNextArrivalResumesInOrder() {
+        let h = Harness()
+        let (a, b, c) = (link("a", at: 0), link("b", at: 1), link("c", at: 2))
+        h.coordinator.handle(a)
+        h.coordinator.handle(b)
+        h.picker.decide(.interrupted(frontmostBundleID: nil))
+        #expect(h.coordinator.isPaused)
+        h.coordinator.handle(c)
+        #expect(h.picker.shownLink == a)
+        #expect(h.picker.presentations.last?.pendingCount == 2)
+        h.picker.decide(.dismissed)
+        #expect(h.picker.shownLink == b)
+        h.picker.decide(.dismissed)
+        #expect(h.picker.shownLink == c)
+        h.picker.decide(.interrupted(frontmostBundleID: nil))
+        #expect(h.coordinator.current == nil)
+    }
+
+    @Test func backgroundOpenDoesNotClaimFocus() {
+        let h = Harness()
+        h.coordinator.handle(link("a", at: 0))
+        h.coordinator.handle(link("b", at: 1))
+        h.picker.decide(.open(safari, LaunchOptions(inBackground: true)))
+        h.picker.decide(.interrupted(frontmostBundleID: safari.bundleID))
+        #expect(h.coordinator.current == nil)
+        #expect(!h.picker.isVisible)
+    }
+
+    @Test func overlappingPrivateAndAlwaysOpensSurviveDelayedActivationAfterColdLaunch() {
+        let h = Harness(targets: [])
+        let (a, b, c) = (link("a", at: 0), link("b", at: 1), link("c", at: 2))
+        for item in [a, b, c] { h.coordinator.handle(item) }
+        h.browsers.replaceTargets([chrome, firefox])
+        h.picker.decide(.open(chrome, LaunchOptions(privateWindow: true)))
+        h.picker.decide(.openAlways(firefox, .default))
+        h.scheduler.fireAll()
+        for target in [chrome, firefox] {
+            h.picker.decide(.interrupted(frontmostBundleID: target.bundleID))
+            #expect(h.picker.shownLink == c)
+        }
+        #expect(h.history.entries.map(\.url) == [b.url])
+        h.picker.decide(.interrupted(frontmostBundleID: nil))
+        #expect(h.coordinator.current == nil)
+    }
+
     @Test func openLaunchesAndRecordsHistory() {
         let h = Harness()
         let a = link("a", at: 0)
@@ -293,10 +386,16 @@ struct LinkCoordinatorTests {
         let shown = link("shown", at: 0)
         h.coordinator.handle(shown)
         h.coordinator.handle(link("routed", at: 5))
+        h.picker.decide(.interrupted(frontmostBundleID: firefox.bundleID))
 
         #expect(h.launcher.launches.map(\.target) == [firefox])
         #expect(h.coordinator.pendingCount == 0)
         #expect(h.picker.shownLink == shown)
+        h.picker.decide(.dismissed)
+        h.coordinator.handle(link("later", at: 10))
+        h.picker.decide(.interrupted(frontmostBundleID: firefox.bundleID))
+        #expect(h.coordinator.current == nil)
+        #expect(!h.picker.isVisible)
     }
 
     @Test func representsCurrentLinkWhenTargetsChange() {

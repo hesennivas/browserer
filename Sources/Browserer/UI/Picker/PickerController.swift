@@ -175,7 +175,20 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     // MARK: - NSWindowDelegate
 
     func windowDidResignKey(_ notification: Notification) {
-        reportDecision(.dismissed)
+        guard !hasReportedDecision, let linkID = shownLinkID else { return }
+        // AppKit is still relinquishing key status here. Making the panel key inside
+        // this callback can leave it visible but unable to receive keyboard events.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.shownLinkID == linkID, !self.hasReportedDecision,
+                  let panel = self.panel, !panel.isKeyWindow else { return }
+            let frontmost = NSWorkspace.shared.frontmostApplication?.bundleIdentifier
+            self.onDecision?(.interrupted(frontmostBundleID: frontmost))
+            // Only a launch-related interruption leaves the presentation active.
+            // Keep its monitor, filter, selection and position intact.
+            guard !self.hasReportedDecision, self.shownLinkID == linkID else { return }
+            panel.orderFrontRegardless()
+            panel.makeKey()
+        }
     }
 
     // MARK: - Internal Helpers
@@ -256,15 +269,16 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
 
     private func installOutsideClickMonitor() {
         guard globalClickMonitor == nil else { return }
+        let linkID = shownLinkID
+        let installedAt = ProcessInfo.processInfo.systemUptime
         globalClickMonitor = NSEvent.addGlobalMonitorForEvents(
             matching: [.leftMouseDown, .rightMouseDown]
-        ) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self, let panel = self.panel, panel.isVisible else { return }
-                if !panel.frame.contains(NSEvent.mouseLocation) {
-                    self.reportDecision(.dismissed)
-                }
-            }
+        ) { [weak self] event in
+            // Global monitors run on the main thread and only see other apps' clicks.
+            // Never apply a delayed event from a previous presentation to a new link.
+            guard let self, !self.hasReportedDecision, self.shownLinkID == linkID,
+                  event.timestamp >= installedAt else { return }
+            self.onDecision?(.interrupted(frontmostBundleID: nil))
         }
     }
 

@@ -14,6 +14,11 @@ import os
 /// When the user decides, the shown link is opened (or dropped) and the next waiting link, if any,
 /// is presented. Everything runs synchronously on the main actor with no I/O: this is the hot path.
 ///
+/// Losing focus is not a decision. If the browser a waiting burst just opened takes focus, the
+/// picker keeps the shown link and takes focus back. Any other switch away (another app, a click
+/// outside) drops a lone link, but pauses a burst: the picker hides with every link kept, and it
+/// comes back from the menu bar's "Resume Pending Links" or with the next link that arrives.
+///
 /// On cold launch the browser list is scanned in the background, so the first link can arrive
 /// before any target is known. Rather than flash an empty picker, the coordinator holds that link
 /// until the provider first reports a change, or until `targetWaitTimeout` passes, and then
@@ -53,11 +58,20 @@ public final class LinkCoordinator {
     public let history: RecentLinksStore
 
     /// The link the picker is showing (or was last asked to show), awaiting a decision.
-    /// While `isAwaitingTargets` it is held back and not yet presented.
+    /// Held back during the initial target wait and retained while a burst is paused.
     public private(set) var current: InterceptedLink?
 
     /// True while `current` is held back until the first target list arrives.
     public private(set) var isAwaitingTargets = false
+
+    /// Switching away mid-burst hides the picker without deciding any of its links.
+    public private(set) var isPaused = false
+
+    /// Several foreground opens can be in flight if the user makes quick selections.
+    /// An already-frontmost browser can also take key focus without activating again.
+    private var expectedActivations: Set<String> = []
+    /// A single launch can take focus more than once while the same prompt is up.
+    private var restoringFocusFrom: String?
 
     /// Links waiting behind `current`.
     public var pendingCount: Int { queue.count }
@@ -124,7 +138,9 @@ public final class LinkCoordinator {
         }
 
         queue.enqueue(link)
-        if isAwaitingTargets {
+        if isPaused {
+            resume()
+        } else if isAwaitingTargets {
             // Not presented yet: the pending count goes out with the first `present`.
         } else if picker.isVisible {
             picker.updatePendingCount(queue.count)
@@ -136,9 +152,20 @@ public final class LinkCoordinator {
         }
     }
 
+    /// Resume from the menu or on the next link that needs a picker.
+    public func resume() {
+        guard isPaused, let current else { return }
+        isPaused = false
+        beginPresentSignpost()
+        present(current)
+    }
+
     /// Opens `link` in `target` and records it in the history. Also used to reopen recent links.
     /// Links opened in a private window are not recorded.
     public func open(_ link: InterceptedLink, in target: BrowserTarget, options: LaunchOptions = .default) {
+        if !options.inBackground, !isPaused, current != nil || !queue.isEmpty {
+            expectedActivations.insert(target.bundleID)
+        }
         launcher.open(link.url, in: target, options: options)
         if !options.privateWindow {
             history.record(link, in: target)
@@ -188,7 +215,9 @@ public final class LinkCoordinator {
             let finalURL = shouldClean ? self.cleaner.clean(resolved) : resolved
             shown.url = finalURL
             self.current = shown
-            self.picker.updateURL(finalURL, forLinkID: linkID)
+            if !self.isPaused {
+                self.picker.updateURL(finalURL, forLinkID: linkID)
+            }
         }
     }
 
@@ -235,7 +264,14 @@ public final class LinkCoordinator {
 
     private func pickerDidDecide(_ decision: PickerDecision) {
         // A link that is still held back has not been shown, so no decision can be about it.
-        guard !isAwaitingTargets, let link = current else { return }
+        guard !isAwaitingTargets, !isPaused, let link = current else { return }
+
+        if case let .interrupted(bundleID) = decision {
+            handleInterruption(frontmostBundleID: bundleID)
+            return
+        }
+
+        restoringFocusFrom = nil
         current = nil
         cancelResolutionIfDifferent(from: nil)
 
@@ -245,13 +281,34 @@ public final class LinkCoordinator {
         case let .openAlways(target, options):
             persistAlwaysRule(for: link, target: target)
             open(link, in: target, options: options)
-        case .copied, .dismissed:
+        case .copied, .dismissed, .interrupted:
             break
         }
 
         if let next = queue.dequeue() {
             beginPresentSignpost()
             show(next)
+        } else {
+            expectedActivations.removeAll()
+        }
+    }
+
+    private func handleInterruption(frontmostBundleID: String?) {
+        if let bundleID = frontmostBundleID,
+           restoringFocusFrom == bundleID || expectedActivations.remove(bundleID) != nil {
+            restoringFocusFrom = bundleID
+            // Leave the picker up without changing the queue or restarting resolution.
+            return
+        }
+
+        picker.dismiss()
+        restoringFocusFrom = nil
+        expectedActivations.removeAll()
+        if queue.isEmpty {
+            current = nil
+            cancelResolutionIfDifferent(from: nil)
+        } else {
+            isPaused = true
         }
     }
 
@@ -276,7 +333,7 @@ public final class LinkCoordinator {
     private func targetsDidChange() {
         providerHasReported = true
         isAwaitingTargets = false
-        guard let current else { return }
+        guard !isPaused, let current else { return }
         // Either the held-back first link or a re-present of the shown one with fresh targets.
         present(current)
     }

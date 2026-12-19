@@ -13,8 +13,11 @@ public enum PickerDecision: Hashable, Sendable {
     case openAlways(BrowserTarget, LaunchOptions)
     /// The clean URL was copied to the pasteboard; the link is done.
     case copied
-    /// Esc or click outside: the link is dropped.
+    /// Escape explicitly skips just this link.
     case dismissed
+    /// The panel lost focus. An outside click is unambiguously user-initiated, so it
+    /// passes nil even if the user clicked the browser we just opened.
+    case interrupted(frontmostBundleID: String?)
 }
 
 /// Receives URLs from macOS (`kAEGetURL`, opened HTML files) and reports them with their source app.
@@ -66,7 +69,8 @@ public struct PickerSettings: Hashable, Sendable {
 /// The picker UI.
 @MainActor
 public protocol PickerPresenting: AnyObject {
-    /// Called once per presented link with what the user chose.
+    /// A choice ends the presentation. On interruption, restore focus only if the
+    /// coordinator leaves the presentation active (does not call `dismiss`).
     var onDecision: (@MainActor (PickerDecision) -> Void)? { get set }
     var isVisible: Bool { get }
     /// Allocates and lays out the panel off-screen so the first `present` is a single frame.
