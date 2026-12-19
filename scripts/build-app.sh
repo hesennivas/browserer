@@ -6,9 +6,9 @@
 # Environment:
 #   CONFIG         debug | release (default: release)
 #   ARCHS          space-separated architectures (default: "arm64 x86_64", a universal binary)
-#   VERSION        CFBundleShortVersionString (default: from Config/Info.plist)
-#   BUILD_NUMBER   CFBundleVersion (default: from Config/Info.plist)
+#   BUILD_NUMBER   CFBundleVersion (default: current UTC timestamp). VERSION supplies the base.
 #   SIGN_IDENTITY  codesign identity (default: "-", ad-hoc). A real identity enables the hardened runtime.
+#   SIGN_KEYCHAIN  optional keychain containing the signing identity
 #   OUT_DIR        output directory (default: build)
 set -euo pipefail
 
@@ -23,15 +23,23 @@ DSYM_DIR="$OUT_DIR/dSYMs"
 PLIST_SRC="$ROOT/Config/Info.plist"
 HELPER_PLIST_SRC="$ROOT/Config/Settings-Info.plist"
 ENTITLEMENTS="$ROOT/Config/Browserer.entitlements"
-PLISTBUDDY=/usr/libexec/PlistBuddy
+version="$("$ROOT/scripts/version.sh")"
 
-arch_flags=()
-for arch in $ARCHS; do arch_flags+=(--arch "$arch"); done
+build_flags=()
+for arch in $ARCHS; do build_flags+=(--arch "$arch"); done
+
+if [[ "$CONFIG" == "release" ]]; then
+    build_flags+=(-Xswiftc -Osize)
+fi
+
+if [[ "${CI:-}" == "true" ]]; then
+    build_flags+=(-Xswiftc -warnings-as-errors)
+fi
 
 for product in Browserer BrowsererSettings; do
-    swift build --package-path "$ROOT" -c "$CONFIG" "${arch_flags[@]}" --product "$product"
+    swift build --package-path "$ROOT" -c "$CONFIG" "${build_flags[@]}" --product "$product"
 done
-BIN_DIR="$(swift build --package-path "$ROOT" -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
+BIN_DIR="$(swift build --package-path "$ROOT" -c "$CONFIG" "${build_flags[@]}" --show-bin-path)"
 
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$HELPER/Contents/MacOS"
@@ -39,16 +47,9 @@ cp "$BIN_DIR/Browserer" "$APP/Contents/MacOS/Browserer"
 cp "$BIN_DIR/BrowsererSettings" "$HELPER/Contents/MacOS/BrowsererSettings"
 cp "$PLIST_SRC" "$APP/Contents/Info.plist"
 cp "$HELPER_PLIST_SRC" "$HELPER/Contents/Info.plist"
-if [[ -n "${VERSION:-}" ]]; then
-    "$PLISTBUDDY" -c "Set :CFBundleShortVersionString $VERSION" "$APP/Contents/Info.plist"
-fi
-if [[ -n "${BUILD_NUMBER:-}" ]]; then
-    "$PLISTBUDDY" -c "Set :CFBundleVersion $BUILD_NUMBER" "$APP/Contents/Info.plist"
-fi
-# The helper always carries the app's version numbers.
-for key in CFBundleShortVersionString CFBundleVersion; do
-    value="$("$PLISTBUDDY" -c "Print :$key" "$APP/Contents/Info.plist")"
-    "$PLISTBUDDY" -c "Set :$key $value" "$HELPER/Contents/Info.plist"
+for bundle in "$APP" "$HELPER"; do
+    plutil -insert CFBundleShortVersionString -string "${version%-*}" "$bundle/Contents/Info.plist"
+    plutil -insert CFBundleVersion -string "${version##*-}" "$bundle/Contents/Info.plist"
 done
 # App resources live in Resources/ and are copied as-is. SwiftPM resource bundles are not used:
 # their generated accessor looks next to the .app instead of inside Contents/Resources.
@@ -72,6 +73,9 @@ fi
 sign_flags=(--force --sign "$SIGN_IDENTITY" --entitlements "$ENTITLEMENTS")
 if [[ "$SIGN_IDENTITY" != "-" ]]; then
     sign_flags+=(--options runtime --timestamp)
+    if [[ -n "${SIGN_KEYCHAIN:-}" ]]; then
+        sign_flags+=(--keychain "$SIGN_KEYCHAIN")
+    fi
 fi
 codesign "${sign_flags[@]}" "$HELPER"
 codesign "${sign_flags[@]}" "$APP"

@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Build and package only. The workflow publishes the verified files separately.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+case "${1:-}" in
+    --dry-run) signed=false ;;
+    --sign)
+        signed=true
+        for secret in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD DEVELOPER_ID_IDENTITY \
+                      NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+            if [[ -z "${!secret:-}" ]]; then
+                echo "::error::Missing required release secret $secret" >&2
+                exit 1
+            fi
+        done
+        if [[ "$DEVELOPER_ID_IDENTITY" != "Developer ID Application: "* ]]; then
+            echo "::error::DEVELOPER_ID_IDENTITY must be a Developer ID Application identity" >&2
+            exit 1
+        fi
+        ;;
+    *) echo "Usage: $0 --dry-run | --sign" >&2; exit 1 ;;
+esac
+
+version="$(scripts/version.sh)"
+export BUILD_NUMBER="${version##*-}"
+echo "Building Browserer $version"
+app=build/Browserer.app
+out="build/release/$version"
+name="Browserer-$version"
+mkdir -p "$out"
+work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/browserer.XXXXXXXX")"
+export SIGN_KEYCHAIN="$work/signing.keychain-db"
+cleanup() {
+    if [[ -f "$SIGN_KEYCHAIN" ]]; then
+        security delete-keychain "$SIGN_KEYCHAIN" || echo "::warning::Could not unregister temporary keychain" >&2
+    fi
+    rm -rf "$work"
+}
+trap cleanup EXIT
+
+export SIGN_IDENTITY=-
+if "$signed"; then
+    printf '%s' "$DEVELOPER_ID_P12_BASE64" | base64 -D > "$work/signing.p12"
+    printf '%s' "$NOTARY_KEY_P8_BASE64" | base64 -D > "$work/key.p8"
+    password="$(openssl rand -hex 32)"
+    security create-keychain -p "$password" "$SIGN_KEYCHAIN"
+    security set-keychain-settings -lut 7200 "$SIGN_KEYCHAIN"
+    security unlock-keychain -p "$password" "$SIGN_KEYCHAIN"
+    security import "$work/signing.p12" -k "$SIGN_KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+    security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$SIGN_KEYCHAIN" >/dev/null
+    export SIGN_IDENTITY="$DEVELOPER_ID_IDENTITY"
+    unset password DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_KEY_P8_BASE64
+fi
+
+notarize() {
+    local result
+    result="$(xcrun notarytool submit "$1" --wait --output-format json \
+        --key "$work/key.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER_ID")"
+    if [[ "$(jq -r .status <<< "$result")" != Accepted ]]; then
+        echo "::error::Notarization failed for $1 (submission $(jq -r .id <<< "$result"))" >&2
+        exit 1
+    fi
+    xcrun stapler staple "$2"
+    xcrun stapler validate "$2"
+}
+
+make app
+if "$signed"; then
+    ditto -c -k --keepParent "$app" "$work/submit.zip"
+    notarize "$work/submit.zip" "$app"
+    spctl -a -vv -t exec "$app"
+fi
+scripts/check-app.sh
+
+# Both downloads must contain the stapled app.
+ditto -c -k --keepParent "$app" "$out/$name.zip"
+ditto -c -k --keepParent build/dSYMs "$out/$name-dSYMs.zip"
+mkdir "$work/volume"
+ditto "$app" "$work/volume/Browserer.app"
+ln -s /Applications "$work/volume/Applications"
+dmg="$out/$name.dmg"
+if diskutil image create from --help >/dev/null 2>&1; then
+    diskutil image create from --volumeName Browserer --format UDZO "$work/volume" "$dmg"
+else
+    hdiutil create -volname Browserer -srcfolder "$work/volume" -format UDZO -fs HFS+ "$dmg"
+fi
+if "$signed"; then
+    codesign --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" --timestamp "$dmg"
+    notarize "$dmg" "$dmg"
+    spctl -a -vv -t open --context context:primary-signature "$dmg"
+else
+    codesign --sign - "$dmg"
+fi
+codesign --verify --strict "$dmg"
+(cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" "$name-dSYMs.zip" > SHA256SUMS)
+scripts/render-cask.sh "$dmg" > "$out/browserer.rb"
+ruby -c "$out/browserer.rb"
+echo "Packaged $out"

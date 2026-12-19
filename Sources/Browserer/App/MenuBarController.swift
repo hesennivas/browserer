@@ -287,7 +287,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func showAbout() {
         NSApp.activate()
-        NSApp.orderFrontStandardAboutPanel(nil)
+        AboutPanel.show()
     }
 
     @objc private func quit() {

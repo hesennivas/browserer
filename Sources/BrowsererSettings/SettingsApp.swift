@@ -107,12 +107,16 @@ final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
     }
     #endif
 
+    @objc private func showAbout() {
+        AboutPanel.show()
+    }
+
     /// App, Edit and Window menus. Without an Edit menu, Cmd+C/V/X/A/Z do nothing in text fields.
     private static func makeMainMenu() -> NSMenu {
         let main = NSMenu()
 
         let appMenu = NSMenu(title: "Browserer Settings")
-        appMenu.addItem(withTitle: "About Browserer", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "About Browserer", action: #selector(showAbout), keyEquivalent: "")
         appMenu.addItem(.separator())
         appMenu.addItem(withTitle: "Hide Browserer Settings", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
