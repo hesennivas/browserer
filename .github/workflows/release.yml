@@ -15,8 +15,8 @@ jobs:
     timeout-minutes: 120
     concurrency:
       group: release-deploy
-      # Retain pending deploys while an earlier release is being notarized.
-      queue: max
+      # One release at a time: a newer deploy waits for the running one, and replaces an older waiting one.
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
