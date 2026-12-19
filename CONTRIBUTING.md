@@ -1,0 +1,31 @@
+# Contributing to Browserer
+
+Use macOS 14 or later and Xcode with a Swift 6 toolchain. Run `make build` and `make test` from the repository root. Open pull requests against `develop`. The `deploy` branch is release-only.
+
+## Layout
+
+| Path | Role |
+| --- | --- |
+| [Sources/BrowsererCore](Sources/BrowsererCore) | Pure Swift models, configuration, routing, queues, URL processing, and profile parsers. |
+| [Sources/BrowsererKit](Sources/BrowsererKit) | Shared AppKit browser discovery, icons, and configuration file actions. |
+| [Sources/Browserer](Sources/Browserer) | AppKit menu bar agent, link interception, launching, and picker. |
+| [Sources/BrowsererSettings](Sources/BrowsererSettings) | Separate SwiftUI Settings helper bundled inside Browserer and launched on demand. It shares configuration with the agent through `config.toml`. |
+| [Tests/BrowsererCoreTests](Tests/BrowsererCoreTests) | Swift Testing suites for BrowsererCore. |
+| [Config](Config), [Resources](Resources), [scripts](scripts) | Bundle metadata, entitlements, resources, and app build and install scripts. |
+
+## Commands
+
+- `make build` or `swift build` builds in debug mode.
+- `make test` or `swift test` runs the unit tests.
+- `make app` builds the stripped, ad-hoc signed universal `build/Browserer.app` and saves symbols in `build/dSYMs/`. Use `CONFIG=debug ./scripts/build-app.sh` for symbols in the executable and debug-only hooks.
+- `make install` builds and replaces `/Applications/Browserer.app` and registers it with LaunchServices. `make run` installs and launches it.
+- `make clean` deletes generated build output.
+
+## Engineering guidelines
+
+- Use Swift 6 strict concurrency. UI and pipeline types are `@MainActor`. Keep BrowsererCore free of AppKit and keep SwiftUI in the Settings helper.
+- Unit-test BrowsererCore with Swift Testing (`import Testing`). Change a pipeline contract only when necessary and update every conformer in the same change. [Contracts.swift](Sources/BrowsererCore/Core/Contracts.swift)
+- Keep the link-to-picker path within 16 ms, with no disk I/O or blocking network calls.
+- Keep idle physical memory footprint under 20 MiB after launch and under 30 MiB one minute after representative use, including picker summons, menus, and Recent Links. Measure with `footprint` or the Memory column in Activity Monitor.
+- Keep the app bundle under 5 MB. Add a third-party dependency only with a strong reason. Place bundled resources in `Resources/` so the build script copies them into the app bundle.
+- Use a plain hyphen for dashes in prose. Write commit messages as one lowercase imperative line, without a trailing period, conventional-commit prefix, or attribution. For example, `document picker shortcuts`.

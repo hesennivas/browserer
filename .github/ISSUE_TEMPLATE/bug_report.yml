@@ -1,0 +1,46 @@
+name: Bug report
+description: Report a reproducible problem with Browserer.
+body:
+  - type: input
+    id: macos
+    attributes:
+      label: macOS version
+      placeholder: "14.7.2"
+    validations:
+      required: true
+  - type: input
+    id: browserer
+    attributes:
+      label: Browserer version
+      description: Copy the version shown in About Browserer from the menu bar.
+    validations:
+      required: true
+  - type: textarea
+    id: browsers
+    attributes:
+      label: Installed browsers
+      description: List your browsers and any profiles involved in the problem.
+    validations:
+      required: true
+  - type: input
+    id: source-app
+    attributes:
+      label: Source app
+      description: Name the app where you clicked the link, or enter N/A.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Include what happened and what you expected. Use a public example link if possible.
+    validations:
+      required: true
+  - type: textarea
+    id: config
+    attributes:
+      label: config.toml
+      description: Paste the relevant configuration with secrets and private information removed. Enter "Defaults" if you use the default settings.
+      render: toml
+    validations:
+      required: true
