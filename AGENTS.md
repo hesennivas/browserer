@@ -34,7 +34,10 @@ components. Change a contract only when necessary and update every conformer in 
 
 - Swift 6 language mode, strict concurrency. UI and pipeline types are `@MainActor`.
 - Hot path (link received -> picker visible) does no disk I/O and no blocking network calls; budget 16 ms.
-- No third-party dependencies without a strong reason; keep the bundle under 5 MB and idle RSS under 20 MB.
+- No third-party dependencies without a strong reason; keep the bundle under 5 MB.
+- Memory is physical footprint (`footprint`, Activity Monitor's "Memory"), not RSS, which mostly counts
+  shared framework pages: under 20 MiB idle after launch, and under 30 MiB idle a minute after
+  representative use (picker summons, menus, Recent Links).
 - Text: never use the em dash character; use a plain `-`.
 - Commits: one lowercase line in imperative mood, no trailing period, no conventional-commit prefixes,
   no co-author or tool attribution lines, no mention of AI assistants or vendors in commits or files.
