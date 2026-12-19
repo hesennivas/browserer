@@ -14,6 +14,11 @@ import os
 /// When the user decides, the shown link is opened (or dropped) and the next waiting link, if any,
 /// is presented. Everything runs synchronously on the main actor with no I/O: this is the hot path.
 ///
+/// Losing focus is not a decision. If the browser a waiting burst just opened takes focus, the
+/// picker keeps the shown link and takes focus back. Any other switch away (another app, a click
+/// outside) drops a lone link, but pauses a burst: the picker hides with every link kept, and it
+/// comes back from the menu bar's "Resume Pending Links" or with the next link that arrives.
+///
 /// On cold launch the browser list is scanned in the background, so the first link can arrive
 /// before any target is known. Rather than flash an empty picker, the coordinator holds that link
 /// until the provider first reports a change, or until `targetWaitTimeout` passes, and then
