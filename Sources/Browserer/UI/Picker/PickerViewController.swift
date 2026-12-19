@@ -560,8 +560,10 @@ final class PickerViewController: NSViewController {
         }
         let hint = PickerText.alwaysOpenHint(host: host)
         if animated { crossFade(footerLabel) }
+        // Only glyphs the system font has: one it lacks (such as U+21A9 for Return) makes the first
+        // present search the font fallback list, which took about 20 ms.
         let text = NSMutableAttributedString(
-            string: "\u{2318}\u{21A9}  ",
+            string: "\u{2318}\u{23CE}  ",
             attributes: [.font: Self.footerKeyFont, .foregroundColor: NSColor.secondaryLabelColor]
         )
         text.append(NSAttributedString(string: hint, attributes: [.font: Self.footerFont, .foregroundColor: NSColor.tertiaryLabelColor]))
