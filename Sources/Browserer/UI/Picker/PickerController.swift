@@ -31,7 +31,6 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     private var globalClickMonitor: Any?
     /// True between the off-screen warm-up order-in and the following run loop turn.
     private var isWarmingUp = false
-    private var hasPresented = false
 
     private let logger = Logger(subsystem: "app.browserer.Browserer", category: "PickerController")
     private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Picker")
@@ -76,7 +75,6 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
 
         self.viewController = vc
         self.panel = newPanel
-        prepareHiddenPanel()
         warmUpWindowServer(newPanel)
     }
 
@@ -126,7 +124,6 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
             )
             panel.setFrame(targetFrame, display: false)
             viewController.defersRowDrawing = false
-            hasPresented = true
             panel.orderFrontRegardless()
             panel.makeKey()
             installOutsideClickMonitor()
@@ -186,13 +183,10 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
 
     /// Configures and lays out the rows for the current targets and settings while the panel is
     /// hidden, so the next `present` finds them ready.
-    ///
-    /// Not before the first link: configured and measured rows cost about 0.75 MB, which would
-    /// count against the idle footprint of an app that may wait hours for its first link (and when
-    /// a link launches the app, the work happens in the same turn either way). After the first link
-    /// that memory is in use anyway.
+    /// Keep row drawing deferred until the first link. Measuring the lightweight rows
+    /// does not allocate their backing stores.
     private func prepareHiddenPanel() {
-        guard hasPresented, let panel, let viewController, !isVisible, let targetProvider else { return }
+        guard let panel, let viewController, !isVisible, let targetProvider else { return }
         let targets = targetProvider.targets
         viewController.prepare(targets: targets, hotkeyOverrides: settings.hotkeys, iconProvider: iconProvider)
         let size = viewController.preferredPanelSize
