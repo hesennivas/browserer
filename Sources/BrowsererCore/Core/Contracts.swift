@@ -157,6 +157,7 @@ public protocol RuleEvaluating: Sendable {
 public protocol ShortLinkResolving: Sendable {
     /// Cheap synchronous check: is this a known shortener or redirect wrapper?
     func canResolve(_ url: URL) -> Bool
-    /// Resolves `url` to its destination, or nil on failure, timeout (800 ms) or a refused redirect.
+    /// Returns the destination, or the last validated redirect if the 800 ms budget expires.
+    /// Returns nil on failure, a refused redirect, or no validated redirect.
     func resolve(_ url: URL) async -> URL?
 }

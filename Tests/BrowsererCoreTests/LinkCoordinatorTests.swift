@@ -542,7 +542,7 @@ private final class FakeConfig: ConfigProviding {
     }
 }
 
-private final class FakeResolver: ShortLinkResolving, @unchecked Sendable {
+private final class FakeResolver: ShortLinkResolving {
     let canResolvePredicate: @Sendable (URL) -> Bool
     let resolveHandler: @Sendable (URL) async -> URL?
 
@@ -552,6 +552,10 @@ private final class FakeResolver: ShortLinkResolving, @unchecked Sendable {
     ) {
         self.canResolvePredicate = canResolve
         self.resolveHandler = resolve
+    }
+
+    convenience init(timeoutAfter lastValidatedTarget: URL?) {
+        self.init { _ in lastValidatedTarget }
     }
 
     func canResolve(_ url: URL) -> Bool { canResolvePredicate(url) }
@@ -601,6 +605,29 @@ struct LinkCoordinatorWave2Tests {
         // Opening uses the resolved and cleaned URL.
         picker.decide(.open(chrome, .default))
         #expect(launcher.launches == [.init(url: expectedURL, target: chrome, options: .default)])
+    }
+
+    @Test func showsAndOpensTheLastValidatedShortenerOnTimeout() async {
+        let picker = FakePicker()
+        let launcher = FakeLauncher()
+        let target = URL(string: "https://t.co/mid")!
+        let coordinator = LinkCoordinator(
+            browsers: FakeBrowsers([safari]),
+            launcher: launcher,
+            picker: picker,
+            history: RecentLinksStore(),
+            config: FakeConfig(),
+            resolver: FakeResolver(timeoutAfter: target)
+        )
+        let link = InterceptedLink(url: URL(string: "https://bit.ly/start")!, receivedAt: t0)
+        coordinator.handle(link)
+        for _ in 0..<100 where picker.urlUpdates.isEmpty {
+            try? await Task.sleep(for: .milliseconds(10))
+        }
+
+        #expect(picker.urlUpdates == [.init(url: target, linkID: link.id)])
+        picker.decide(.open(safari, .default))
+        #expect(launcher.launches == [.init(url: target, target: safari, options: .default)])
     }
 
     @Test func skipsResolutionWhenUnshortenLinksIsDisabled() async {
