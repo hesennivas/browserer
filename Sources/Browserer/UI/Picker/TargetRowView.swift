@@ -25,12 +25,13 @@ final class TargetRowView: NSView {
     /// Position of the row in the list; reported back by the callbacks.
     let index: Int
 
-    private let highlightView = NSView()
-    private let iconView = NSImageView()
-    private let avatarView = ProfileAvatarView()
-    private let titleLabel = NSTextField(labelWithString: "")
-    private let badgeContainer = NSView()
-    private let badgeLabel = NSTextField(labelWithString: "")
+    private let titleCell = NSTextFieldCell(textCell: "")
+
+    private static let hotkeyFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
+    private static let palette: [NSColor] = [
+        .systemBlue, .systemPurple, .systemPink, .systemOrange, .systemTeal, .systemGreen, .systemIndigo, .systemBrown,
+    ]
+    private static let initialFont = NSFont.systemFont(ofSize: 8, weight: .bold)
 
     private var content: Content?
     private var isSelected = false
@@ -53,13 +54,22 @@ final class TargetRowView: NSView {
         return symbol
     }()
 
+    private static let titleStyle: NSParagraphStyle = {
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        return style
+    }()
+
     private static let titleFont = NSFont.systemFont(ofSize: 13, weight: .regular)
     private static let profileFont = NSFont.systemFont(ofSize: 13, weight: .medium)
 
     init(index: Int) {
         self.index = index
         super.init(frame: NSRect(x: 0, y: 0, width: PickerViewController.panelWidth, height: Self.rowHeight))
-        setupViews()
+        translatesAutoresizingMaskIntoConstraints = false
+        heightAnchor.constraint(equalToConstant: Self.rowHeight).isActive = true
+        titleCell.usesSingleLineMode = true
+        titleCell.lineBreakMode = .byTruncatingTail
     }
 
     @available(*, unavailable)
@@ -67,164 +77,120 @@ final class TargetRowView: NSView {
         fatalError("init(coder:) is not supported")
     }
 
-    private func setupViews() {
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-
-        highlightView.translatesAutoresizingMaskIntoConstraints = false
-        highlightView.wantsLayer = true
-        highlightView.layer?.cornerRadius = 7
-        highlightView.layer?.masksToBounds = true
-        addSubview(highlightView)
-
-        iconView.translatesAutoresizingMaskIntoConstraints = false
-        iconView.imageScaling = .scaleProportionallyUpOrDown
-        iconView.setContentHuggingPriority(.required, for: .horizontal)
-        addSubview(iconView)
-
-        avatarView.isHidden = true
-        addSubview(avatarView)
-
-        titleLabel.translatesAutoresizingMaskIntoConstraints = false
-        titleLabel.font = Self.titleFont
-        titleLabel.lineBreakMode = .byTruncatingTail
-        titleLabel.maximumNumberOfLines = 1
-        titleLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        addSubview(titleLabel)
-
-        badgeContainer.translatesAutoresizingMaskIntoConstraints = false
-        badgeContainer.wantsLayer = true
-        badgeContainer.layer?.cornerRadius = 5
-        badgeContainer.layer?.borderWidth = 0.5
-        badgeContainer.setContentHuggingPriority(.required, for: .horizontal)
-        badgeContainer.isHidden = true
-        addSubview(badgeContainer)
-
-        badgeLabel.translatesAutoresizingMaskIntoConstraints = false
-        badgeLabel.font = .monospacedSystemFont(ofSize: 11, weight: .medium)
-        badgeLabel.alignment = .center
-        badgeContainer.addSubview(badgeLabel)
-
-        NSLayoutConstraint.activate([
-            heightAnchor.constraint(equalToConstant: Self.rowHeight),
-
-            highlightView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 6),
-            highlightView.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -6),
-            highlightView.topAnchor.constraint(equalTo: topAnchor, constant: 1),
-            highlightView.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1),
-
-            iconView.leadingAnchor.constraint(equalTo: highlightView.leadingAnchor, constant: 8),
-            iconView.centerYAnchor.constraint(equalTo: centerYAnchor),
-            iconView.widthAnchor.constraint(equalToConstant: 22),
-            iconView.heightAnchor.constraint(equalToConstant: 22),
-
-            avatarView.widthAnchor.constraint(equalToConstant: ProfileAvatarView.diameter),
-            avatarView.heightAnchor.constraint(equalToConstant: ProfileAvatarView.diameter),
-            avatarView.centerXAnchor.constraint(equalTo: iconView.trailingAnchor, constant: -2),
-            avatarView.centerYAnchor.constraint(equalTo: iconView.bottomAnchor, constant: -2),
-
-            titleLabel.leadingAnchor.constraint(equalTo: iconView.trailingAnchor, constant: 9),
-            titleLabel.centerYAnchor.constraint(equalTo: centerYAnchor),
-            titleLabel.trailingAnchor.constraint(lessThanOrEqualTo: badgeContainer.leadingAnchor, constant: -8),
-
-            badgeContainer.trailingAnchor.constraint(equalTo: highlightView.trailingAnchor, constant: -8),
-            badgeContainer.centerYAnchor.constraint(equalTo: centerYAnchor),
-            badgeContainer.widthAnchor.constraint(greaterThanOrEqualToConstant: 20),
-            badgeContainer.heightAnchor.constraint(equalToConstant: 20),
-
-            badgeLabel.leadingAnchor.constraint(equalTo: badgeContainer.leadingAnchor, constant: 5),
-            badgeLabel.trailingAnchor.constraint(equalTo: badgeContainer.trailingAnchor, constant: -5),
-            badgeLabel.centerYAnchor.constraint(equalTo: badgeContainer.centerYAnchor),
-        ])
-
-        updateColors()
-    }
-
     var target: BrowserTarget? { content?.target }
 
-    /// Shows `content`; does nothing when it is what the row already shows.
     func configure(_ content: Content, isSelected: Bool) {
-        let selectionChanged = isSelected != self.isSelected
-        self.isSelected = isSelected
-        guard content != self.content else {
-            if selectionChanged { updateColors() }
-            return
-        }
-        let old = self.content
+        guard content != self.content || isSelected != self.isSelected else { return }
         self.content = content
-
-        if content.icon !== old?.icon || old == nil {
-            iconView.image = content.icon ?? Self.fallbackIcon
-        }
-
-        if let profile = content.target.profile {
-            avatarView.show(profile: profile, image: content.avatar)
-            avatarView.isHidden = false
-        } else {
-            avatarView.isHidden = true
-        }
-
-        if let hotkey = content.hotkey {
-            badgeLabel.stringValue = String(hotkey).uppercased()
-            badgeContainer.isHidden = false
-        } else {
-            badgeContainer.isHidden = true
-        }
-
-        updateColors()
+        self.isSelected = isSelected
+        updateTitle()
     }
 
     func setSelected(_ selected: Bool) {
         guard isSelected != selected else { return }
         isSelected = selected
-        updateColors()
+        updateTitle()
     }
 
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
-        updateColors()
+        needsDisplay = true
     }
 
-    private func updateColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            if isSelected {
-                highlightView.layer?.backgroundColor = NSColor.controlAccentColor.withAlphaComponent(0.85).cgColor
-                badgeContainer.layer?.backgroundColor = NSColor.white.withAlphaComponent(0.18).cgColor
-                badgeContainer.layer?.borderColor = NSColor.white.withAlphaComponent(0.32).cgColor
-                badgeLabel.textColor = .white
-            } else {
-                highlightView.layer?.backgroundColor = NSColor.clear.cgColor
-                badgeContainer.layer?.backgroundColor = NSColor.quaternaryLabelColor.withAlphaComponent(0.45).cgColor
-                badgeContainer.layer?.borderColor = NSColor.separatorColor.cgColor
-                badgeLabel.textColor = .secondaryLabelColor
-            }
+    /// The row is a single accessible button. Draw its decorations together so the idle
+    /// picker only keeps one view per target, with no layout constraints between decorations.
+    override func draw(_ dirtyRect: NSRect) {
+        guard let content else { return }
+        let background = bounds.insetBy(dx: 6, dy: 1)
+        if isSelected {
+            NSColor.controlAccentColor.withAlphaComponent(0.85).setFill()
+            NSBezierPath(roundedRect: background, xRadius: 7, yRadius: 7).fill()
         }
-        updateTitle()
+
+        let rtl = userInterfaceLayoutDirection == .rightToLeft
+        let interior = background.insetBy(dx: 8, dy: 0)
+        let (icon, textArea) = interior.divided(atDistance: 22, from: rtl ? .maxXEdge : .minXEdge)
+        let iconRect = icon.insetBy(dx: 0, dy: 5)
+        (content.icon ?? Self.fallbackIcon).draw(in: iconRect)
+        if let profile = content.target.profile {
+            let centerX = rtl ? iconRect.minX + 2 : iconRect.maxX - 2
+            let radius: CGFloat = 6.5
+            let rect = NSRect(x: centerX - radius, y: iconRect.minY + 2 - radius, width: 2 * radius, height: 2 * radius)
+            drawAvatar(profile, image: content.avatar, in: rect)
+        }
+
+        var titleRect = textArea
+        if let hotkey = content.hotkey {
+            let key = NSAttributedString(string: String(hotkey).uppercased(), attributes: [
+                .font: Self.hotkeyFont, .foregroundColor: isSelected ? NSColor.white : NSColor.secondaryLabelColor,
+            ])
+            let width = max(20, ceil(key.size().width) + 14)
+            let (badge, rest) = textArea.divided(atDistance: width, from: rtl ? .minXEdge : .maxXEdge)
+            drawBadge(key, in: badge.insetBy(dx: 0, dy: 6))
+            titleRect = rest
+        }
+        let height = titleCell.cellSize.height
+        titleCell.draw(withFrame: titleRect.insetBy(dx: 7, dy: (titleRect.height - height) / 2), in: self)
+    }
+
+    private func drawBadge(_ key: NSAttributedString, in rect: NSRect) {
+        let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.25, dy: 0.25), xRadius: 4.75, yRadius: 4.75)
+        let fill = isSelected ? NSColor.white.withAlphaComponent(0.18) : NSColor.quaternaryLabelColor.withAlphaComponent(0.45)
+        let border = isSelected ? NSColor.white.withAlphaComponent(0.32) : NSColor.separatorColor
+        fill.setFill()
+        path.fill()
+        border.setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+        let size = key.size()
+        key.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
+    }
+
+    private func drawAvatar(_ profile: BrowserProfile, image: NSImage?, in rect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        defer { NSGraphicsContext.restoreGraphicsState() }
+        let circle = NSBezierPath(ovalIn: rect)
+        circle.addClip()
+        if let image {
+            let size = image.size
+            let scale = min(rect.width / max(size.width, 1), rect.height / max(size.height, 1))
+            image.draw(in: rect.insetBy(
+                dx: (rect.width - size.width * scale) / 2,
+                dy: (rect.height - size.height * scale) / 2
+            ))
+        } else {
+            let index = ProfileBadge.colorIndex(for: profile.id, count: Self.palette.count)
+            Self.palette[index].setFill()
+            circle.fill()
+            let initial = NSAttributedString(string: ProfileBadge.initial(for: profile.name), attributes: [
+                .font: Self.initialFont, .foregroundColor: NSColor.white,
+            ])
+            let size = initial.size()
+            initial.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2 + 0.5))
+        }
+        NSColor.windowBackgroundColor.setStroke()
+        // Clipping leaves the inner half of the stroke as the 1.25 pt ring.
+        circle.lineWidth = 2.5
+        circle.stroke()
     }
 
     /// `Google Chrome · Work`: the profile name in a heavier weight so profiles of one browser
     /// are easy to tell apart.
     private func updateTitle() {
-        guard let target = content?.target else {
-            titleLabel.stringValue = ""
-            return
-        }
+        needsDisplay = true
+        guard let target else { return }
         let primary: NSColor = isSelected ? .white : .labelColor
-        guard let profile = target.profile else {
-            titleLabel.attributedStringValue = NSAttributedString(
-                string: target.appName,
-                attributes: [.font: Self.titleFont, .foregroundColor: primary]
-            )
-            return
-        }
-        let secondary: NSColor = isSelected ? NSColor.white.withAlphaComponent(0.7) : .tertiaryLabelColor
         let title = NSMutableAttributedString(
             string: target.appName,
             attributes: [.font: Self.titleFont, .foregroundColor: primary]
         )
-        title.append(NSAttributedString(string: " \u{00B7} ", attributes: [.font: Self.titleFont, .foregroundColor: secondary]))
-        title.append(NSAttributedString(string: profile.name, attributes: [.font: Self.profileFont, .foregroundColor: primary]))
-        titleLabel.attributedStringValue = title
+        if let profile = target.profile {
+            let secondary: NSColor = isSelected ? NSColor.white.withAlphaComponent(0.7) : .tertiaryLabelColor
+            title.append(NSAttributedString(string: " \u{00B7} ", attributes: [.font: Self.titleFont, .foregroundColor: secondary]))
+            title.append(NSAttributedString(string: profile.name, attributes: [.font: Self.profileFont, .foregroundColor: primary]))
+        }
+        title.addAttribute(.paragraphStyle, value: Self.titleStyle, range: NSRange(location: 0, length: title.length))
+        titleCell.attributedStringValue = title
     }
 
     override func updateTrackingAreas() {
@@ -288,84 +254,5 @@ final class TargetRowView: NSView {
             return true
         }
         setAccessibilityCustomActions([action])
-    }
-}
-
-/// Small round badge over the app icon of a profile target: the profile's avatar picture, or
-/// its initial on a color derived from the profile id.
-@MainActor
-final class ProfileAvatarView: NSView {
-    static let diameter: CGFloat = 13
-
-    private static let palette: [NSColor] = [
-        .systemBlue, .systemPurple, .systemPink, .systemOrange, .systemTeal, .systemGreen, .systemIndigo, .systemBrown,
-    ]
-    private static let initialFont = NSFont.systemFont(ofSize: 8, weight: .bold)
-
-    private let imageView = NSImageView()
-    private let initialLabel = NSTextField(labelWithString: "")
-    private var fillColor: NSColor = .clear
-
-    init() {
-        super.init(frame: NSRect(x: 0, y: 0, width: Self.diameter, height: Self.diameter))
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = Self.diameter / 2
-        layer?.masksToBounds = true
-        layer?.borderWidth = 1.25
-
-        imageView.translatesAutoresizingMaskIntoConstraints = false
-        imageView.imageScaling = .scaleProportionallyUpOrDown
-        addSubview(imageView)
-
-        initialLabel.translatesAutoresizingMaskIntoConstraints = false
-        initialLabel.font = Self.initialFont
-        initialLabel.alignment = .center
-        initialLabel.textColor = .white
-        addSubview(initialLabel)
-
-        NSLayoutConstraint.activate([
-            imageView.leadingAnchor.constraint(equalTo: leadingAnchor),
-            imageView.trailingAnchor.constraint(equalTo: trailingAnchor),
-            imageView.topAnchor.constraint(equalTo: topAnchor),
-            imageView.bottomAnchor.constraint(equalTo: bottomAnchor),
-            initialLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
-            initialLabel.centerYAnchor.constraint(equalTo: centerYAnchor, constant: 0.5),
-        ])
-        setAccessibilityElement(false)
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func show(profile: BrowserProfile, image: NSImage?) {
-        if let image {
-            imageView.image = image
-            imageView.isHidden = false
-            initialLabel.isHidden = true
-            fillColor = .clear
-        } else {
-            imageView.image = nil
-            imageView.isHidden = true
-            initialLabel.stringValue = ProfileBadge.initial(for: profile.name)
-            initialLabel.isHidden = false
-            fillColor = Self.palette[ProfileBadge.colorIndex(for: profile.id, count: Self.palette.count)]
-        }
-        updateColors()
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateColors()
-    }
-
-    private func updateColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = fillColor.cgColor
-            // A ring in the panel's color separates the badge from the icon beneath it.
-            layer?.borderColor = NSColor.windowBackgroundColor.cgColor
-        }
     }
 }
