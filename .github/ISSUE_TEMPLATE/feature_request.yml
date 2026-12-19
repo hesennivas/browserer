@@ -1,0 +1,17 @@
+name: Feature request
+description: Suggest an improvement to Browserer.
+body:
+  - type: textarea
+    id: use-case
+    attributes:
+      label: Use case
+      description: Describe what you want to accomplish and where the current workflow gets in the way.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed behavior
+      description: Describe how you would like Browserer to work.
+    validations:
+      required: true
