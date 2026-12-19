@@ -75,7 +75,7 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
         window.colorSpace = .sRGB
         window.delegate = self
         window.setContentSize(Self.size)
-        window.title = tabs.tabViewItems[tabs.selectedTabViewItemIndex].label
+        tabs.title = tabs.tabViewItems[tabs.selectedTabViewItemIndex].label
         return window
     }
 
@@ -85,6 +85,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             .frame(width: Self.size.width, height: Self.size.height)
         let controller = NSHostingController(rootView: root)
         controller.sizingOptions = []
+        // The window title follows the content view controller's title, which the tab view
+        // controller takes from the selected tab's controller; untitled, the window reads "Untitled".
+        controller.title = label
         let item = NSTabViewItem(viewController: controller)
         item.label = label
         item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
@@ -93,11 +96,12 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
 }
 
 /// Toolbar tabs that keep the window title in step with the selected tab, like System Settings panes.
+/// The window's title is bound to this controller's title, so set that rather than the window's.
 private final class TitledTabViewController: NSTabViewController {
     override func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
         super.tabView(tabView, didSelect: tabViewItem)
         if let label = tabViewItem?.label {
-            view.window?.title = label
+            title = label
         }
     }
 }
