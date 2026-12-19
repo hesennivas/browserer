@@ -1,0 +1,22 @@
+cask "browserer" do
+  version "@VERSION@"
+  sha256 "@SHA256@"
+
+  url "https://github.com/hesennivas/browserer/releases/download/v#{version}/Browserer-#{version}.dmg"
+  name "Browserer"
+  desc "Browser picker and link router"
+  homepage "https://github.com/hesennivas/browserer"
+
+  auto_updates false
+  depends_on macos: ">= :sonoma"
+
+  app "Browserer.app"
+
+  zap trash: [
+    "~/.config/browserer",
+    "~/Library/Caches/app.browserer.Browserer",
+    "~/Library/Caches/app.browserer.Browserer.Settings",
+    "~/Library/Preferences/app.browserer.Browserer.plist",
+    "~/Library/Preferences/app.browserer.Browserer.Settings.plist",
+  ]
+end

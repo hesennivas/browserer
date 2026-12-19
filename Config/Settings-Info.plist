@@ -4,8 +4,7 @@
 <!--
   Browserer.app/Contents/Helpers/Browserer Settings.app: the Settings window, launched by the
   menu bar app. A regular app (Dock icon while open). It declares no URL schemes or document
-  types, so it is never offered as a browser. scripts/build-app.sh copies the version numbers
-  from Info.plist so both bundles always match.
+  types, so it is never offered as a browser.
 -->
 <dict>
 	<key>CFBundleDevelopmentRegion</key>
@@ -22,10 +21,6 @@
 	<string>Browserer Settings</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
-	<key>CFBundleShortVersionString</key>
-	<string>0.1.0</string>
-	<key>CFBundleVersion</key>
-	<string>1</string>
 	<key>LSApplicationCategoryType</key>
 	<string>public.app-category.utilities</string>
 	<key>LSMinimumSystemVersion</key>

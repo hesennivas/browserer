@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    branches: [deploy]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    if: github.ref == 'refs/heads/deploy'
+    runs-on: macos-26
+    timeout-minutes: 120
+    concurrency:
+      group: release-deploy
+      # One release at a time: a newer deploy waits for the running one, and replaces an older waiting one.
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+      - name: Set release version
+        run: |
+          version="$(scripts/version.sh)"
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=${version##*-}" >> "$GITHUB_ENV"
+          echo "ASSETS=build/release/$version" >> "$GITHUB_ENV"
+      - name: Sign, notarize and package
+        env:
+          DEVELOPER_ID_P12_BASE64: ${{ secrets.DEVELOPER_ID_P12_BASE64 }}
+          DEVELOPER_ID_P12_PASSWORD: ${{ secrets.DEVELOPER_ID_P12_PASSWORD }}
+          DEVELOPER_ID_IDENTITY: ${{ secrets.DEVELOPER_ID_IDENTITY }}
+          NOTARY_KEY_P8_BASE64: ${{ secrets.NOTARY_KEY_P8_BASE64 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: scripts/release.sh --sign
+      - name: Tag the triggering commit and publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Browserer $VERSION" --generate-notes \
+            "$ASSETS/Browserer-$VERSION.dmg" "$ASSETS/Browserer-$VERSION.zip" \
+            "$ASSETS/Browserer-$VERSION-dSYMs.zip" "$ASSETS/SHA256SUMS"
+      - name: Update the Homebrew tap
+        env:
+          GH_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: |
+          if [[ -z "$GH_TOKEN" ]]; then
+            echo "::notice::HOMEBREW_TAP_TOKEN is missing. Skipping the Homebrew tap update."
+            exit 0
+          fi
+          tap="$RUNNER_TEMP/homebrew-tap"
+          git -c credential.helper= -c 'credential.helper=!gh auth git-credential' clone --depth 1 \
+            https://github.com/hesennivas/homebrew-tap.git "$tap"
+          mkdir -p "$tap/Casks"
+          cp "$ASSETS/browserer.rb" "$tap/Casks/browserer.rb"
+          git -C "$tap" add Casks/browserer.rb
+          git -C "$tap" -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -m "update browserer to $VERSION"
+          git -C "$tap" -c credential.helper= -c 'credential.helper=!gh auth git-credential' push origin HEAD
