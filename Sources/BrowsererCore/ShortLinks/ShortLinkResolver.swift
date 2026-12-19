@@ -58,7 +58,8 @@ public final class ShortLinkResolver: ShortLinkResolving, Sendable {
 
     private let maxHops: Int
     private let budget: Duration
-    private let protocolClasses: [AnyClass]?
+    private let delegate = SingleHopSessionDelegate()
+    private let session: URLSession
     private let hostAddressResolver: HostAddressResolver
 
     public init(
@@ -67,10 +68,25 @@ public final class ShortLinkResolver: ShortLinkResolving, Sendable {
         protocolClasses: [AnyClass]? = nil,
         hostAddressResolver: @escaping HostAddressResolver = SSRFGuard.resolveHostAddresses
     ) {
-        self.maxHops = maxHops
+        self.maxHops = min(max(0, maxHops), Self.defaultMaxHops)
         self.budget = budget
-        self.protocolClasses = protocolClasses
         self.hostAddressResolver = hostAddressResolver
+
+        let configuration = URLSessionConfiguration.ephemeral
+        configuration.httpCookieStorage = nil
+        configuration.httpShouldSetCookies = false
+        configuration.urlCache = nil
+        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
+        configuration.waitsForConnectivity = false
+        if let protocolClasses {
+            configuration.protocolClasses = protocolClasses
+        }
+
+        session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
+    }
+
+    deinit {
+        session.invalidateAndCancel()
     }
 
     public func canResolve(_ url: URL) -> Bool {
@@ -87,130 +103,72 @@ public final class ShortLinkResolver: ShortLinkResolving, Sendable {
     }
 
     public func resolve(_ url: URL) async -> URL? {
-        guard canResolve(url) else { return nil }
-        guard await isAllowedURL(url) else { return nil }
-
-        let clock = ContinuousClock()
-        let deadline = clock.now.advanced(by: budget)
+        guard canResolve(url), budget > .zero else { return nil }
+        let deadline = ContinuousClock.now.advanced(by: budget)
 
         return await withTaskGroup(of: URL?.self) { group in
             group.addTask {
-                await self.resolveLoop(startingAt: url, deadline: deadline, clock: clock)
+                await self.resolveLoop(startingAt: url, deadline: deadline)
             }
             group.addTask {
-                try? await Task.sleep(for: self.budget)
+                try? await Task.sleep(until: deadline, clock: .continuous)
                 return nil
             }
 
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
+            // If the timer wins, cancel the outstanding request and collect the loop's
+            // last validated target. Caller cancellation always discards the result.
+            for await result in group {
+                group.cancelAll()
+                if let result, !Task.isCancelled { return result }
+            }
+            return nil
         }
     }
 
     // MARK: - Redirect Loop
 
-    private func resolveLoop(startingAt initialURL: URL, deadline: ContinuousClock.Instant, clock: ContinuousClock) async -> URL? {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.httpCookieStorage = nil
-        configuration.httpShouldSetCookies = false
-        configuration.urlCache = nil
-        configuration.requestCachePolicy = .reloadIgnoringLocalAndRemoteCacheData
-        configuration.waitsForConnectivity = false
-        if let protocolClasses {
-            configuration.protocolClasses = protocolClasses
-        }
-
-        let delegate = SingleHopSessionDelegate()
-        let session = URLSession(configuration: configuration, delegate: delegate, delegateQueue: nil)
-        defer { session.invalidateAndCancel() }
-
-        var currentURL = initialURL
+    private func resolveLoop(startingAt initialURL: URL, deadline: ContinuousClock.Instant) async -> URL? {
+        guard await allowedHost(of: initialURL) != nil else { return nil }
+        var lastTarget: URL?
 
         for hop in 0...maxHops {
-            if Task.isCancelled { return nil }
-            let remaining = clock.now.duration(to: deadline)
-            let remainingSeconds = Self.durationToSeconds(remaining)
-            guard remainingSeconds > 0.01 else { return nil }
-
-            guard let response = await fetchHeaders(
-                for: currentURL,
-                session: session,
-                delegate: delegate,
-                timeout: remainingSeconds
-            ) else {
-                return nil
+            guard !Task.isCancelled, ContinuousClock.now < deadline else { return lastTarget }
+            let currentURL = lastTarget ?? initialURL
+            let response = await fetchHeaders(for: currentURL)
+            guard ContinuousClock.now < deadline else { return lastTarget }
+            guard let response else { return nil }
+            guard Self.isRedirectStatus(response.statusCode),
+                  let location = response.value(forHTTPHeaderField: "Location")?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !location.isEmpty,
+                  let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL
+            else {
+                return lastTarget
             }
 
-            if Self.isRedirectStatus(response.statusCode),
-               let location = response.value(forHTTPHeaderField: "Location")?.trimmingCharacters(in: .whitespacesAndNewlines),
-               !location.isEmpty,
-               let nextURL = URL(string: location, relativeTo: currentURL)?.absoluteURL
-            {
-                // Exceeded maximum redirect hops.
-                if hop == maxHops {
-                    return nil
-                }
-                guard await isAllowedURL(nextURL) else {
-                    return nil
-                }
-                currentURL = nextURL
-                continue
-            }
+            guard hop < maxHops else { return nil }
+            let host = await allowedHost(of: nextURL)
+            guard ContinuousClock.now < deadline else { return lastTarget }
+            guard let host else { return nil }
 
-            // Reached a non-redirect response: return only if we actually redirected at least once.
-            return hop > 0 ? currentURL : nil
+            // A validated Location is enough. Only contact another known shortener.
+            guard Self.knownShortenerHosts.contains(host) else { return nextURL }
+            lastTarget = nextURL
         }
-
         return nil
     }
 
-    private func fetchHeaders(
-        for url: URL,
-        session: URLSession,
-        delegate: SingleHopSessionDelegate,
-        timeout: TimeInterval
-    ) async -> HTTPURLResponse? {
-        if let headResponse = await sendSingleRequest(
-            url: url,
-            method: "HEAD",
-            session: session,
-            delegate: delegate,
-            timeout: timeout
-        ) {
-            if Self.shouldFallbackToGET(statusCode: headResponse.statusCode) {
-                if let getResponse = await sendSingleRequest(
-                    url: url,
-                    method: "GET",
-                    session: session,
-                    delegate: delegate,
-                    timeout: timeout
-                ) {
-                    return getResponse
-                }
-            }
-            return headResponse
-        }
+    private func fetchHeaders(for url: URL) async -> HTTPURLResponse? {
+        let head = await sendSingleRequest(url: url, method: "HEAD")
+        if let head, !Self.shouldFallbackToGET(statusCode: head.statusCode) { return head }
 
-        // If HEAD failed at the transport level (e.g. server reset connection on HEAD), try GET once.
+        // Try GET once if HEAD was refused or failed at the transport level.
         guard !Task.isCancelled else { return nil }
-        return await sendSingleRequest(
-            url: url,
-            method: "GET",
-            session: session,
-            delegate: delegate,
-            timeout: timeout
-        )
+        return await sendSingleRequest(url: url, method: "GET") ?? head
     }
 
-    private func sendSingleRequest(
-        url: URL,
-        method: String,
-        session: URLSession,
-        delegate: SingleHopSessionDelegate,
-        timeout: TimeInterval
-    ) async -> HTTPURLResponse? {
-        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData, timeoutInterval: timeout)
+    private func sendSingleRequest(url: URL, method: String) async -> HTTPURLResponse? {
+        // The single resolution timer covers both methods and all hops.
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalAndRemoteCacheData)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
         request.setValue("Browserer/1.0", forHTTPHeaderField: "User-Agent")
@@ -219,45 +177,40 @@ public final class ShortLinkResolver: ShortLinkResolving, Sendable {
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
                 delegate.register(task: task, continuation: continuation)
-                task.resume()
+                if Task.isCancelled {
+                    delegate.cancel(task)
+                } else {
+                    task.resume()
+                }
             }
         } onCancel: {
-            task.cancel()
+            self.delegate.cancel(task)
         }
     }
 
-    private func isAllowedURL(_ url: URL) async -> Bool {
-        guard let scheme = url.scheme, Self.isHTTPOrHTTPS(scheme) else { return false }
-        guard let rawHost = url.host(percentEncoded: false),
+    private func allowedHost(of url: URL) async -> String? {
+        guard let scheme = url.scheme, Self.isHTTPOrHTTPS(scheme),
+              let rawHost = url.host(percentEncoded: false),
               let host = Self.normalizeHost(rawHost),
-              !host.isEmpty
-        else {
-            return false
-        }
+              SSRFGuard.isAllowedHostLiteral(host)
+        else { return nil }
 
-        guard SSRFGuard.isAllowedHostLiteral(host) else {
-            return false
-        }
+        if SSRFGuard.parseIPAddress(host) != nil { return host }
 
-        // If the host is an IP literal, literal checking above already validated it; no DNS needed.
-        if SSRFGuard.parseIPAddress(host) != nil {
-            return true
-        }
-
-        // Run DNS check off the cooperative pool if it might block.
-        let resolver = self.hostAddressResolver
-        let addresses = await Task.detached(priority: .utility) {
-            resolver(host)
-        }.value
-
-        if let addresses {
-            for address in addresses {
-                if !SSRFGuard.isAllowedAddress(address) {
-                    return false
-                }
+        // getaddrinfo blocks and cannot be cancelled. Let the deadline stop waiting
+        // for DNS without treating an unfinished lookup as a validated redirect.
+        let resolver = hostAddressResolver
+        let checks = AsyncStream<Bool> { continuation in
+            DispatchQueue.global(qos: .utility).async {
+                let addresses = resolver(host) ?? []
+                continuation.yield(!addresses.isEmpty && addresses.allSatisfy(SSRFGuard.isAllowedAddress))
+                continuation.finish()
             }
         }
-        return true
+        for await allowed in checks {
+            return allowed ? host : nil
+        }
+        return nil
     }
 
     private static func isRedirectStatus(_ code: Int) -> Bool {
@@ -278,10 +231,6 @@ public final class ShortLinkResolver: ShortLinkResolving, Sendable {
         if ascii.hasSuffix(".") { ascii.removeLast() }
         return ascii.isEmpty ? nil : ascii
     }
-
-    private static func durationToSeconds(_ duration: Duration) -> TimeInterval {
-        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
-    }
 }
 
 // MARK: - Single-Hop URLSession Delegate
@@ -293,6 +242,11 @@ private final class SingleHopSessionDelegate: NSObject, URLSessionDataDelegate, 
 
     func register(task: URLSessionTask, continuation: CheckedContinuation<HTTPURLResponse?, Never>) {
         state.withLock { $0[task.taskIdentifier] = continuation }
+    }
+
+    func cancel(_ task: URLSessionTask) {
+        task.cancel()
+        finish(taskIdentifier: task.taskIdentifier, with: nil)
     }
 
     private func finish(taskIdentifier: Int, with response: HTTPURLResponse?) {

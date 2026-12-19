@@ -8,13 +8,11 @@ import Testing
 private struct StubResponse: Sendable {
     let statusCode: Int
     let headers: [String: String]
-    let body: Data
     let delayMs: UInt64
 
-    init(statusCode: Int, headers: [String: String] = [:], body: Data = Data(), delayMs: UInt64 = 0) {
+    init(statusCode: Int, headers: [String: String] = [:], delayMs: UInt64 = 0) {
         self.statusCode = statusCode
         self.headers = headers
-        self.body = body
         self.delayMs = delayMs
     }
 }
@@ -39,7 +37,7 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         requestsLock.withLock { $0 }
     }
 
-    private var cancelled = false
+    private let cancelled = OSAllocatedUnfairLock(initialState: false)
 
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -55,7 +53,7 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
 
         let deliver: @Sendable () -> Void = { [weak self] in
-            guard let self, !self.cancelled else { return }
+            guard let self, !self.cancelled.withLock({ $0 }) else { return }
             let http = HTTPURLResponse(
                 url: url,
                 statusCode: stub.statusCode,
@@ -70,9 +68,6 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
                 return
             }
             self.client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
-            if !stub.body.isEmpty {
-                self.client?.urlProtocol(self, didLoad: stub.body)
-            }
             self.client?.urlProtocolDidFinishLoading(self)
         }
 
@@ -84,7 +79,7 @@ private final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     }
 
     override func stopLoading() {
-        cancelled = true
+        cancelled.withLock { $0 = true }
     }
 }
 
@@ -165,63 +160,124 @@ struct ShortLinkResolverTests {
                 }
                 return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/article"])
             }
-            if request.url?.absoluteString == "https://example.com/article" {
-                return StubResponse(statusCode: 200, body: Data(repeating: 0x41, count: 4096))
-            }
             return nil
         }
 
         let resolver = makeResolver()
         let result = await resolver.resolve(URL(string: "https://bit.ly/no-head")!)
         #expect(result?.absoluteString == "https://example.com/article")
-        let methods = StubURLProtocol.recordedRequests.prefix(2).compactMap(\.httpMethod)
+        let methods = StubURLProtocol.recordedRequests.compactMap(\.httpMethod)
         #expect(methods == ["HEAD", "GET"])
     }
 
-    @Test func enforcesMaxFiveHops() async {
+    @Test func followsChainedShortenersWithoutRequestingTheDestination() async {
         defer { StubURLProtocol.reset() }
         StubURLProtocol.install { request in
-            switch request.url?.absoluteString {
-            case "https://bit.ly/h0": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h1"])
-            case "https://example.com/h1": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h2"])
-            case "https://example.com/h2": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h3"])
-            case "https://example.com/h3": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h4"])
-            case "https://example.com/h4": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h5"])
-            case "https://example.com/h5": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h6"])
-            default: return StubResponse(statusCode: 200)
-            }
+            let target = request.url?.host() == "t.co" ? "https://bit.ly/mid" : "https://example.com/article"
+            return StubResponse(statusCode: 302, headers: ["Location": target, "Set-Cookie": "test=1"])
         }
 
-        let resolver = makeResolver(maxHops: 5)
-        // 6 hops exceeds the 5-hop cap -> nil
-        let tooMany = await resolver.resolve(URL(string: "https://bit.ly/h0")!)
-        #expect(tooMany == nil)
-
-        // Exactly 5 hops (h1 -> h2 -> h3 -> h4 -> h5 -> 200) succeeds
-        StubURLProtocol.install { request in
-            switch request.url?.absoluteString {
-            case "https://bit.ly/h0": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h1"])
-            case "https://example.com/h1": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h2"])
-            case "https://example.com/h2": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h3"])
-            case "https://example.com/h3": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h4"])
-            case "https://example.com/h4": return StubResponse(statusCode: 301, headers: ["Location": "https://example.com/h5"])
-            case "https://example.com/h5": return StubResponse(statusCode: 200)
-            default: return nil
-            }
+        let resolver = makeResolver()
+        for _ in 0..<2 {
+            let result = await resolver.resolve(URL(string: "https://t.co/start")!)
+            #expect(result?.absoluteString == "https://example.com/article")
         }
-        let exactFive = await resolver.resolve(URL(string: "https://bit.ly/h0")!)
-        #expect(exactFive?.absoluteString == "https://example.com/h5")
+        let requests = StubURLProtocol.recordedRequests
+        #expect(requests.compactMap { $0.url?.host() } == ["t.co", "bit.ly", "t.co", "bit.ly"])
+        #expect(requests.allSatisfy { !$0.httpShouldHandleCookies && $0.value(forHTTPHeaderField: "Cookie") == nil })
     }
 
-    @Test func enforcesTotalTimeoutBudget() async {
+    @Test(arguments: [5, 6])
+    func enforcesMaxFiveHops(count: Int) async {
         defer { StubURLProtocol.reset() }
-        StubURLProtocol.install { _ in
-            StubResponse(statusCode: 301, headers: ["Location": "https://example.com/slow"], delayMs: 500)
+        StubURLProtocol.install { request in
+            guard let hop = request.url.flatMap({ Int($0.lastPathComponent) }) else { return nil }
+            if hop == count { return StubResponse(statusCode: 200) }
+            return StubResponse(statusCode: 301, headers: ["Location": "/\(hop + 1)"])
         }
 
-        let resolver = makeResolver(budget: .milliseconds(120))
-        let result = await resolver.resolve(URL(string: "https://bit.ly/slow")!)
+        let result = await makeResolver(maxHops: 10).resolve(URL(string: "https://bit.ly/0")!)
+        #expect(result?.absoluteString == (count == 5 ? "https://bit.ly/5" : nil))
+        #expect(StubURLProtocol.recordedRequests.count == 6)
+    }
+
+    @Test(arguments: [0, 1, 2])
+    func returnsLastValidatedTargetAtDeadline(hops: Int) async {
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.install { request in
+            guard let hop = request.url.flatMap({ Int($0.lastPathComponent) }) else { return nil }
+            return StubResponse(statusCode: 302, headers: ["Location": "/\(hop + 1)"], delayMs: hop == hops ? 1000 : 0)
+        }
+
+        let resolver = makeResolver(budget: .milliseconds(150))
+        let result = await resolver.resolve(URL(string: "https://bit.ly/0")!)
+        #expect(result?.absoluteString == (hops == 0 ? nil : "https://bit.ly/\(hops)"))
+        #expect(StubURLProtocol.recordedRequests.count == hops + 1)
+    }
+
+    @Test func cancellingOneResolutionDiscardsProgressAndLeavesTheSessionUsable() async {
+        defer { StubURLProtocol.reset() }
+        let (started, signal) = AsyncStream<Void>.makeStream()
+        StubURLProtocol.install { request in
+            switch request.url?.path {
+            case "/start":
+                return StubResponse(statusCode: 302, headers: ["Location": "/pending"])
+            case "/pending":
+                signal.yield()
+                return StubResponse(statusCode: 200, delayMs: 1000)
+            default:
+                return StubResponse(statusCode: 302, headers: ["Location": "https://example.com/other"])
+            }
+        }
+        let resolver = makeResolver()
+        let task = Task {
+            defer { signal.finish() }
+            return await resolver.resolve(URL(string: "https://bit.ly/start")!)
+        }
+        var iterator = started.makeAsyncIterator()
+        #expect(await iterator.next() != nil)
+        task.cancel()
+        let other = await resolver.resolve(URL(string: "https://bit.ly/other")!)
+        #expect(await task.value == nil)
+        #expect(other?.absoluteString == "https://example.com/other")
+    }
+
+    @Test func deadlineDoesNotWaitForOrTrustUnfinishedDNS() async {
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.install { request in
+            let target = request.url?.host() == "t.co" ? "https://bit.ly/mid" : "https://slow.example/page"
+            return StubResponse(statusCode: 302, headers: ["Location": target])
+        }
+        let resolver = makeResolver(budget: .milliseconds(150)) { host in
+            if host == "slow.example" { Thread.sleep(forTimeInterval: 1) }
+            return publicDNS(host)
+        }
+        let start = ContinuousClock.now
+        let result = await resolver.resolve(URL(string: "https://t.co/start")!)
+        #expect(start.duration(to: .now) < .milliseconds(800))
+        #expect(result?.absoluteString == "https://bit.ly/mid")
+    }
+
+    @Test func refusesPrivateMidChainRedirectInsteadOfReturningProgress() async {
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.install { request in
+            let target = request.url?.host() == "t.co" ? "https://bit.ly/mid" : "http://10.0.0.1/secret"
+            return StubResponse(statusCode: 302, headers: ["Location": target])
+        }
+        let result = await makeResolver().resolve(URL(string: "https://t.co/start")!)
         #expect(result == nil)
+        #expect(StubURLProtocol.recordedRequests.count == 2)
+    }
+
+    @Test func refusesDestinationWhenDNSFails() async {
+        defer { StubURLProtocol.reset() }
+        StubURLProtocol.install { _ in
+            StubResponse(statusCode: 302, headers: ["Location": "https://unresolved.example/page"])
+        }
+        let resolver = makeResolver { host in host == "bit.ly" ? publicDNS(host) : nil }
+        let result = await resolver.resolve(URL(string: "https://bit.ly/start")!)
+        #expect(result == nil)
+        #expect(StubURLProtocol.recordedRequests.count == 1)
     }
 
     @Test func blocksNonHTTPSchemesAndSSRFTargets() async {
