@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 
 /// The menu bar item and its menu.
 ///
@@ -7,28 +8,40 @@ import BrowsererCore
 /// nothing observes history or browser changes while the menu is closed.
 @MainActor
 final class MenuBarController: NSObject, NSMenuDelegate {
-    private static let symbolName = "arrow.triangle.branch"
     private static let autosaveName = "BrowsererStatusItem"
     private static let desktopAndDockSettingsURL = URL(string: "x-apple.systempreferences:com.apple.Desktop-Settings.extension")!
     private static let webSchemes = ["http", "https"]
 
     private let coordinator: LinkCoordinator
     private let browsers: any BrowserProviding
-    /// Wave 2 (2B): Settings window and recent-links options read and write through this.
     private let config: any ConfigProviding
+    private let loginItems: LoginItemController
     private var history: RecentLinksStore { coordinator.history }
 
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private var isSettingDefaultBrowser = false
 
-    init(coordinator: LinkCoordinator, browsers: any BrowserProviding, config: any ConfigProviding) {
+    init(
+        coordinator: LinkCoordinator,
+        browsers: any BrowserProviding,
+        config: any ConfigProviding,
+        loginItems: LoginItemController
+    ) {
         self.coordinator = coordinator
         self.browsers = browsers
         self.config = config
+        self.loginItems = loginItems
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
+
+        #if DEBUG
+        // Development aid: `-BrowsererOpenSettings YES` opens Settings at launch.
+        if UserDefaults.standard.bool(forKey: "BrowsererOpenSettings") {
+            DispatchQueue.main.async { [weak self] in self?.openSettings() }
+        }
+        #endif
     }
 
     // MARK: - Visibility
@@ -63,9 +76,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         item.autosaveName = Self.autosaveName
         if let button = item.button {
-            let image = NSImage(systemSymbolName: Self.symbolName, accessibilityDescription: "Browserer")
-            image?.isTemplate = true
-            button.image = image
+            // Drawn in sRGB like the icon, so no color conversion tables are built for it.
+            button.window?.colorSpace = .sRGB
+            button.image = StatusItemIcon.make()
             button.toolTip = "Browserer"
         }
         item.menu = menu
@@ -77,6 +90,22 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === self.menu else { return }
         menu.removeAllItems()
+
+        if let error = config.loadError {
+            let item = actionItem(ConfigErrorText.menuTitle(for: error), #selector(openConfigFile))
+            item.image = NSImage(systemSymbolName: "exclamationmark.triangle.fill", accessibilityDescription: "Warning")
+            item.toolTip = "\(error.description)\nThe last valid settings stay in effect. Click to open the file."
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
+
+        if loginItems.needsApproval {
+            let item = actionItem("Allow Browserer to Open at Login...", #selector(openLoginItemsSettings))
+            item.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: "Needs approval")
+            item.toolTip = "Open at login is on in Settings, but macOS is waiting for you to allow it in Login Items."
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
 
         if isSettingDefaultBrowser {
             menu.addItem(disabledItem("Waiting for confirmation..."))
@@ -93,8 +122,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(recent)
         menu.addItem(.separator())
 
-        // Wave 2 replaces this with the Settings window.
-        menu.addItem(disabledItem("Settings..."))
+        menu.addItem(actionItem("Settings...", #selector(openSettings), key: ","))
         menu.addItem(actionItem("About Browserer", #selector(showAbout)))
         menu.addItem(.separator())
         menu.addItem(actionItem("Quit Browserer", #selector(quit), key: "q"))
@@ -185,6 +213,64 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
     @objc private func openDefaultBrowserSettings() {
         NSWorkspace.shared.open(Self.desktopAndDockSettingsURL)
+    }
+
+    // MARK: - Settings
+
+    /// Opens the Settings helper, or brings its window forward when it already runs (LaunchServices
+    /// keeps one instance). It edits config.toml, which this app picks up through its watcher.
+    @objc func openSettings() {
+        let helperURL = SettingsHelper.bundleURL(inside: Bundle.main.bundleURL)
+        guard FileManager.default.fileExists(atPath: helperURL.path) else {
+            showSettingsError("Browserer Settings.app is missing from this copy of Browserer. Reinstall Browserer, or edit \(ConfigFileActions.abbreviated(config.fileURL)) directly.")
+            return
+        }
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+        configuration.arguments = ["-\(SettingsHelper.configFileArgument)", config.fileURL.path]
+        #if DEBUG
+        configuration.arguments += Self.debugArgumentsForSettings()
+        #endif
+        NSWorkspace.shared.openApplication(at: helperURL, configuration: configuration) { [weak self] _, error in
+            guard let error else { return }
+            let message = error.localizedDescription
+            Task { @MainActor in self?.showSettingsError(message) }
+        }
+    }
+
+    private func showSettingsError(_ message: String) {
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Could not open Settings"
+        alert.informativeText = message
+        NSApp.activate()
+        alert.runModal()
+    }
+
+    #if DEBUG
+    /// Settings development aids given to this app are passed on to the helper.
+    private static func debugArgumentsForSettings() -> [String] {
+        let keys = ["BrowsererSampleRules", "BrowsererCloseSettingsAfter", "BrowsererEditRule", "BrowsererTestURL", "SettingsSelectedTab"]
+        let arguments = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        return keys.flatMap { key -> [String] in
+            guard let value = arguments[key] else { return [] }
+            return ["-\(key)", "\(value)"]
+        }
+    }
+    #endif
+
+    @objc private func openLoginItemsSettings() {
+        loginItems.openLoginItemsSettings()
+    }
+
+    @objc private func openConfigFile() {
+        if let message = ConfigFileActions.open(config.fileURL) {
+            let alert = NSAlert()
+            alert.messageText = "Could not open config.toml"
+            alert.informativeText = message
+            NSApp.activate()
+            alert.runModal()
+        }
     }
 
     // MARK: - App

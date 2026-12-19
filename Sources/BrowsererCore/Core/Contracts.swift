@@ -34,8 +34,9 @@ public protocol BrowserProviding: AnyObject {
     var targets: [BrowserTarget] { get }
     /// Every discovered target, hidden ones included, in the user's order (for Settings and rules).
     var allTargets: [BrowserTarget] { get }
-    /// Called on the main actor after `targets` changed.
-    var onChange: (@MainActor () -> Void)? { get set }
+    /// Registers `observer`, called on the main actor after `targets` or `allTargets` changed.
+    /// Observers stay registered for the provider's lifetime: capture owners weakly.
+    func addChangeObserver(_ observer: @escaping @MainActor () -> Void)
     /// Performs the initial scan and starts watching for installs, removals and profile changes.
     func start()
     /// Applies the `[targets]` table (order, hidden, extra app folders). `extraBundleIDs` are apps
@@ -50,7 +51,6 @@ public protocol BrowserLaunching: AnyObject {
     func open(_ url: URL, in target: BrowserTarget, options: LaunchOptions)
 }
 
-/// The picker UI.
 /// Picker settings that come from `config.toml`.
 public struct PickerSettings: Hashable, Sendable {
     public var position: PickerPosition
@@ -63,6 +63,7 @@ public struct PickerSettings: Hashable, Sendable {
     }
 }
 
+/// The picker UI.
 @MainActor
 public protocol PickerPresenting: AnyObject {
     /// Called once per presented link with what the user chose.
@@ -121,9 +122,10 @@ public protocol ConfigProviding: AnyObject {
     /// Loads the file (creating a commented default one if missing) and starts watching it.
     func start()
     /// Applies `change` and rewrites the whole file in canonical form.
+    /// Throws `loadError` while the file on disk is invalid, so the user's edits are never overwritten.
     func update(_ change: (inout AppConfig) -> Void) throws
     /// Appends one `[[rules]]` entry to the end of the file without reformatting the rest,
-    /// so the user's comments and layout survive.
+    /// so the user's comments and layout survive. Throws `loadError` while the file is invalid.
     func appendRule(_ rule: RoutingRule) throws
 }
 

@@ -12,6 +12,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var interceptor: (any LinkIntercepting)?
     private var coordinator: LinkCoordinator?
     private var menuBar: MenuBarController?
+    /// Created after launch: talking to the login item service is not needed to handle links.
+    private var loginItems: LoginItemController?
 
     /// Links received before `applicationDidFinishLaunching`, typically the one that cold-launched
     /// the app. They are handled once the browser list is started and the picker is prewarmed.
@@ -23,6 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let config = Composition.makeConfigStore()
         config.start()
 
+        let cleaner = Composition.makeCleaner()
         let browsers = Composition.makeBrowserProvider()
         let picker = Composition.makePicker(browsers: browsers)
         let rules = Composition.makeRuleEngine()
@@ -33,6 +36,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             history: RecentLinksStore(),
             config: config,
             resolver: Composition.makeShortLinkResolver(),
+            cleaner: cleaner,
             route: { [unowned config, unowned browsers] link in
                 rules.route(link, config: config.config, targets: browsers.allTargets)
             }
@@ -43,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.coordinator = coordinator
 
         // Installed before launch finishes so the URL that cold-launched the app is not missed.
-        let interceptor = Composition.makeInterceptor(cleaner: Composition.makeCleaner())
+        let interceptor = Composition.makeInterceptor(cleaner: cleaner)
         interceptor.install { [weak self] link in
             self?.receive(link)
         }
@@ -91,6 +95,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         browsers?.apply(config.targets, extraBundleIDs: Set(config.rules.map(\.target.bundleID)))
         picker?.apply(PickerSettings(position: config.general.pickerPosition, hotkeys: config.hotkeyMap))
         menuBar?.isStatusItemVisible = config.general.showMenuBarIcon
+        loginItems?.apply(launchAtLogin: config.general.launchAtLogin)
     }
 
     private func receive(_ link: InterceptedLink) {
@@ -103,12 +108,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func installMenuBar() {
         guard menuBar == nil, let coordinator, let browsers, let config else { return }
-        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers, config: config)
+        let loginItems = LoginItemController()
+        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers, config: config, loginItems: loginItems)
         menuBar.isStatusItemVisible = config.config.general.showMenuBarIcon
         self.menuBar = menuBar
 
         if let uptime = ProcessInfo.processInfo.uptimeSinceProcessStart {
             log.debug("ready \(uptime * 1000, format: .fixed(precision: 1)) ms after process start")
+        }
+
+        // Reconciling the login item is an XPC round trip: do it once launch has settled.
+        DispatchQueue.main.async { [weak self, weak config] in
+            guard let self, let config else { return }
+            self.loginItems = loginItems
+            loginItems.apply(launchAtLogin: config.config.general.launchAtLogin)
         }
     }
 }

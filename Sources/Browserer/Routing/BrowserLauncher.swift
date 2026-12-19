@@ -55,8 +55,9 @@ final class BrowserLauncher: BrowserLaunching {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = !options.inBackground
         config.arguments = arguments
-        config.createsNewApplicationInstance = !NSRunningApplication
-            .runningApplications(withBundleIdentifier: target.bundleID).isEmpty
+        config.createsNewApplicationInstance = NSRunningApplication
+            .runningApplications(withBundleIdentifier: target.bundleID)
+            .contains { !$0.isTerminated }
 
         let bundleID = target.bundleID
         let logger = self.logger

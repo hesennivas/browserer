@@ -23,9 +23,14 @@ final class PickerPanel: NSPanel {
         isMovableByWindowBackground = false
         animationBehavior = .none
         isReleasedWhenClosed = false
+        colorSpace = .sRGB
     }
 
-    override var canBecomeKey: Bool { true }
+    /// False while the panel is ordered in only to warm up the window server, so it never takes
+    /// keyboard focus from the app the user is typing in.
+    var allowsKey = true
+
+    override var canBecomeKey: Bool { allowsKey }
     override var canBecomeMain: Bool { false }
 
     override func keyDown(with event: NSEvent) {

@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// The link pipeline: decides what happens to every link macOS hands to Browserer.
 ///
@@ -7,7 +8,8 @@ import Foundation
 /// 2. If `route` names a target, the link is opened there directly, without the picker.
 /// 3. If the picker is already showing a link, the new one waits in the queue and the picker's
 ///    pending count is updated.
-/// 4. Otherwise the picker is presented with the current targets.
+/// 4. Otherwise the picker is presented with the current targets, and if `unshorten_links` is on
+///    and the URL is a known shortener, it is resolved asynchronously without delaying the picker.
 ///
 /// When the user decides, the shown link is opened (or dropped) and the next waiting link, if any,
 /// is presented. Everything runs synchronously on the main actor with no I/O: this is the hot path.
@@ -39,12 +41,14 @@ public final class LinkCoordinator {
     private let picker: any PickerPresenting
     private var queue: BurstQueue
     private let route: Route
-    /// Wave 2 (2A): `.openAlways` appends a rule here; `unshorten_links` is read from it.
     private let config: (any ConfigProviding)?
-    /// Wave 2 (2A): resolves the shown link's short URL in the background and updates the picker.
     private let resolver: (any ShortLinkResolving)?
+    private let cleaner: any URLCleaning
     private let targetWaitTimeout: Duration
     private let schedule: Scheduler
+
+    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "LinkCoordinator")
+    private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Pipeline")
 
     public let history: RecentLinksStore
 
@@ -62,6 +66,12 @@ public final class LinkCoordinator {
     private var providerHasReported = false
     /// Identifies the current wait so a timeout from an earlier wait is ignored.
     private var waitGeneration = 0
+    /// In-flight short-link resolution task for the currently presented link.
+    private var resolveTask: Task<Void, Never>?
+    /// Link ID for which short-link resolution has already been started (avoids re-running on target refresh).
+    private var startedResolveForLinkID: UUID?
+    /// Active signpost interval from receipt/handle until `picker.present` returns.
+    private var activePresentSignpost: OSSignpostIntervalState?
 
     public init(
         browsers: any BrowserProviding,
@@ -71,6 +81,7 @@ public final class LinkCoordinator {
         history: RecentLinksStore,
         config: (any ConfigProviding)? = nil,
         resolver: (any ShortLinkResolving)? = nil,
+        cleaner: any URLCleaning = URLCleaner(),
         route: @escaping Route = { _ in nil },
         targetWaitTimeout: Duration = defaultTargetWaitTimeout,
         schedule: @escaping Scheduler = mainScheduler
@@ -83,16 +94,14 @@ public final class LinkCoordinator {
         self.route = route
         self.config = config
         self.resolver = resolver
+        self.cleaner = cleaner
         self.targetWaitTimeout = targetWaitTimeout
         self.schedule = schedule
 
         picker.onDecision = { [weak self] decision in
             self?.pickerDidDecide(decision)
         }
-        // Chain rather than replace, so another component may also observe target changes.
-        let previousOnChange = browsers.onChange
-        browsers.onChange = { [weak self] in
-            previousOnChange?()
+        browsers.addChangeObserver { [weak self] in
             self?.targetsDidChange()
         }
     }
@@ -109,6 +118,7 @@ public final class LinkCoordinator {
         }
 
         guard let shown = current else {
+            beginPresentSignpost()
             show(link)
             return
         }
@@ -121,6 +131,7 @@ public final class LinkCoordinator {
         } else {
             // The picker lost the link it was showing without reporting a decision (it should not,
             // but the pipeline must never wedge). Show it again rather than queue links forever.
+            beginPresentSignpost()
             show(shown)
         }
     }
@@ -137,6 +148,7 @@ public final class LinkCoordinator {
     // MARK: - Private
 
     private func show(_ link: InterceptedLink) {
+        cancelResolutionIfDifferent(from: link.id)
         // Set before presenting: a picker may report its decision synchronously from `present`.
         current = link
         if browsers.targets.isEmpty, !providerHasReported, targetWaitTimeout > .zero {
@@ -148,6 +160,62 @@ public final class LinkCoordinator {
 
     private func present(_ link: InterceptedLink) {
         picker.present(link, targets: browsers.targets, pendingCount: queue.count)
+        endPresentSignpost(for: link)
+
+        // Start short-link resolution only if the link is still shown (picker did not decide synchronously).
+        if current?.id == link.id {
+            startShortLinkResolutionIfNeeded(for: link)
+        }
+    }
+
+    private func startShortLinkResolutionIfNeeded(for link: InterceptedLink) {
+        guard startedResolveForLinkID != link.id else { return }
+        guard let resolver else { return }
+        let unshortenEnabled = config?.config.general.unshortenLinks ?? true
+        guard unshortenEnabled, resolver.canResolve(link.url) else { return }
+
+        startedResolveForLinkID = link.id
+        let linkID = link.id
+        let originalURL = link.url
+
+        resolveTask?.cancel()
+        resolveTask = Task { @MainActor [weak self] in
+            let resolved = await resolver.resolve(originalURL)
+            guard !Task.isCancelled, let self, let resolved else { return }
+            guard !self.isAwaitingTargets, var shown = self.current, shown.id == linkID else { return }
+
+            let shouldClean = self.config?.config.general.stripTrackingParams ?? true
+            let finalURL = shouldClean ? self.cleaner.clean(resolved) : resolved
+            shown.url = finalURL
+            self.current = shown
+            self.picker.updateURL(finalURL, forLinkID: linkID)
+        }
+    }
+
+    private func cancelResolutionIfDifferent(from linkID: UUID?) {
+        guard startedResolveForLinkID != linkID else { return }
+        resolveTask?.cancel()
+        resolveTask = nil
+        startedResolveForLinkID = nil
+    }
+
+    private func beginPresentSignpost() {
+        if let active = activePresentSignpost {
+            signposter.endInterval("LinkToPicker", active)
+        }
+        let id = signposter.makeSignpostID()
+        activePresentSignpost = signposter.beginInterval("LinkToPicker", id: id)
+    }
+
+    private func endPresentSignpost(for link: InterceptedLink) {
+        guard let active = activePresentSignpost else { return }
+        activePresentSignpost = nil
+        signposter.endInterval("LinkToPicker", active)
+
+        #if DEBUG
+        let endToEndMs = Date().timeIntervalSince(link.receivedAt) * 1000.0
+        logger.debug("Link receipt to picker visible: \(endToEndMs, format: .fixed(precision: 2), privacy: .public) ms")
+        #endif
     }
 
     private func awaitTargets() {
@@ -169,17 +237,39 @@ public final class LinkCoordinator {
         // A link that is still held back has not been shown, so no decision can be about it.
         guard !isAwaitingTargets, let link = current else { return }
         current = nil
+        cancelResolutionIfDifferent(from: nil)
 
         switch decision {
-        case let .open(target, options), let .openAlways(target, options):
-            // Wave 2 (2A): persist a rule for `.openAlways` before opening.
+        case let .open(target, options):
+            open(link, in: target, options: options)
+        case let .openAlways(target, options):
+            persistAlwaysRule(for: link, target: target)
             open(link, in: target, options: options)
         case .copied, .dismissed:
             break
         }
 
         if let next = queue.dequeue() {
+            beginPresentSignpost()
             show(next)
+        }
+    }
+
+    private func persistAlwaysRule(for link: InterceptedLink, target: BrowserTarget) {
+        guard let config else { return }
+        guard let host = RuleEngine.normalizeHost(link.url.host(percentEncoded: false)) else {
+            logger.notice("Skipping openAlways rule: URL has no host")
+            return
+        }
+        let rule = RoutingRule(
+            name: "\(host) -> \(target.displayName)",
+            host: host,
+            target: target.id
+        )
+        do {
+            try config.appendRule(rule)
+        } catch {
+            logger.error("Failed to persist openAlways rule for \(host, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
     }
 

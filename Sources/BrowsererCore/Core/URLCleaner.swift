@@ -1,8 +1,10 @@
 import Foundation
 
-/// Strips known tracking query parameters from http/https URLs while preserving remaining
-/// query parameters byte-for-byte in their original order and encoding.
+/// Unwraps local redirect wrappers and strips known tracking query parameters from http/https URLs
+/// while preserving remaining query parameters byte-for-byte in their original order and encoding.
 public struct URLCleaner: URLCleaning, Sendable {
+    private static let maxUnwrapDepth = 5
+
     private static let globalTrackingParams: Set<String> = [
         "fbclid",
         "gclid",
@@ -27,6 +29,154 @@ public struct URLCleaner: URLCleaning, Sendable {
     public init() {}
 
     public func clean(_ url: URL) -> URL {
+        guard let scheme = url.scheme, isHTTPOrHTTPS(scheme) else {
+            return url
+        }
+
+        let unwrapped = unwrapRedirects(url)
+        return stripTrackingParameters(unwrapped)
+    }
+
+    // MARK: - Local Redirect Unwrapping
+
+    /// Synchronously unwraps known local redirect wrappers (Google, Facebook, Instagram,
+    /// Outlook Safe Links, Slack, LinkedIn, href.li, YouTube, Reddit, Steam).
+    /// Only unwraps when the destination is an `http` or `https` URL with a host.
+    private func unwrapRedirects(_ url: URL) -> URL {
+        var current = url
+        for _ in 0..<Self.maxUnwrapDepth {
+            guard let next = unwrapSingleRedirect(current), next != current else {
+                break
+            }
+            current = next
+        }
+        return current
+    }
+
+    private func unwrapSingleRedirect(_ url: URL) -> URL? {
+        guard let rawHost = url.host(percentEncoded: false) else { return nil }
+        var host = IDNA.lowercaseASCII(rawHost)
+        if host.hasSuffix(".") {
+            host.removeLast()
+        }
+        let path = url.path
+
+        // href.li/?https://example.com/... puts the target URL directly as the query string.
+        if host == "href.li" || host == "www.href.li" {
+            return unwrapHrefLi(url)
+        }
+
+        // Google /url?q=... or /url?url=...
+        if isGoogleHost(host), path == "/url" {
+            return extractTargetURL(from: url, parameterNames: ["q", "url"])
+        }
+
+        // Facebook l.facebook.com/l.php?u=... (also lm.facebook.com, m.facebook.com)
+        if (host == "l.facebook.com" || host == "lm.facebook.com" || host == "m.facebook.com"),
+           path == "/l.php"
+        {
+            return extractTargetURL(from: url, parameterNames: ["u"])
+        }
+
+        // Instagram l.instagram.com/?u=...
+        if host == "l.instagram.com", (path.isEmpty || path == "/" || path == "/l.php") {
+            return extractTargetURL(from: url, parameterNames: ["u"])
+        }
+
+        // Outlook Safe Links *.safelinks.protection.outlook.com/?url=...
+        if host.hasSuffix(".safelinks.protection.outlook.com") || host == "safelinks.protection.outlook.com" {
+            return extractTargetURL(from: url, parameterNames: ["url"])
+        }
+
+        // Slack slack-redir.net/link?url=...
+        if host == "slack-redir.net", path == "/link" {
+            return extractTargetURL(from: url, parameterNames: ["url"])
+        }
+
+        // LinkedIn www.linkedin.com/redir/redirect?url=... (and /safety/go?url=...)
+        if (host == "www.linkedin.com" || host == "linkedin.com"),
+           (path == "/redir/redirect" || path == "/safety/go")
+        {
+            return extractTargetURL(from: url, parameterNames: ["url"])
+        }
+
+        // YouTube www.youtube.com/redirect?q=...
+        if (host == "www.youtube.com" || host == "youtube.com"), path == "/redirect" {
+            return extractTargetURL(from: url, parameterNames: ["q"])
+        }
+
+        // Reddit out.reddit.com/?url=...
+        if host == "out.reddit.com" {
+            return extractTargetURL(from: url, parameterNames: ["url"])
+        }
+
+        // Steam steamcommunity.com/linkfilter/?u=... or ?url=...
+        if host == "steamcommunity.com", (path == "/linkfilter/" || path == "/linkfilter") {
+            return extractTargetURL(from: url, parameterNames: ["u", "url"])
+        }
+
+        return nil
+    }
+
+    private func isGoogleHost(_ host: String) -> Bool {
+        if host == "google.com" || host == "www.google.com" { return true }
+        // Regional Google domains like google.co.uk, www.google.de
+        let stripped = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+        guard stripped.hasPrefix("google.") else { return false }
+        let suffix = stripped.dropFirst("google.".count)
+        return !suffix.isEmpty && !suffix.contains("..")
+    }
+
+    private func extractTargetURL(from url: URL, parameterNames: [String]) -> URL? {
+        guard let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems else {
+            return nil
+        }
+        for name in parameterNames {
+            if let value = items.first(where: { $0.name == name })?.value,
+               let candidate = validatedHTTPURL(from: value)
+            {
+                return candidate
+            }
+        }
+        return nil
+    }
+
+    private func unwrapHrefLi(_ url: URL) -> URL? {
+        let raw = url.absoluteString
+        guard let qIndex = raw.firstIndex(of: "?") else { return nil }
+        let afterQ = raw.index(after: qIndex)
+        let end = raw[afterQ...].firstIndex(of: "#") ?? raw.endIndex
+        let candidateRaw = String(raw[afterQ..<end])
+        guard !candidateRaw.isEmpty else { return nil }
+
+        if let direct = validatedHTTPURL(from: candidateRaw) {
+            return direct
+        }
+        if let decoded = candidateRaw.removingPercentEncoding,
+           let parsed = validatedHTTPURL(from: decoded)
+        {
+            return parsed
+        }
+        return nil
+    }
+
+    private func validatedHTTPURL(from string: String) -> URL? {
+        let trimmed = string.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let candidate = URL(string: trimmed),
+              let scheme = candidate.scheme,
+              isHTTPOrHTTPS(scheme),
+              let host = candidate.host(percentEncoded: false),
+              !host.isEmpty
+        else {
+            return nil
+        }
+        return candidate
+    }
+
+    // MARK: - Tracking Parameter Stripping
+
+    private func stripTrackingParameters(_ url: URL) -> URL {
         guard let scheme = url.scheme, isHTTPOrHTTPS(scheme) else {
             return url
         }
