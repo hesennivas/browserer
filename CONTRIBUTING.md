@@ -1,4 +1,4 @@
-# Contributing to Browserer
+# Contributing to browserer
 
 Use macOS 14 or later and Xcode with a Swift 6 toolchain. Run `make build` and `make test` from the repository root. Open pull requests against `develop`. The `deploy` branch is release-only.
 
@@ -9,7 +9,7 @@ Use macOS 14 or later and Xcode with a Swift 6 toolchain. Run `make build` and `
 | [Sources/BrowsererCore](Sources/BrowsererCore) | Pure Swift models, configuration, routing, queues, URL processing, and profile parsers. |
 | [Sources/BrowsererKit](Sources/BrowsererKit) | Shared AppKit browser discovery, icons, and configuration file actions. |
 | [Sources/Browserer](Sources/Browserer) | AppKit menu bar agent, link interception, launching, and picker. |
-| [Sources/BrowsererSettings](Sources/BrowsererSettings) | Separate SwiftUI Settings helper bundled inside Browserer and launched on demand. It shares configuration with the agent through `config.toml`. |
+| [Sources/BrowsererSettings](Sources/BrowsererSettings) | Separate SwiftUI Settings helper bundled inside browserer and launched on demand. It shares configuration with the agent through `config.toml`. |
 | [Tests/BrowsererCoreTests](Tests/BrowsererCoreTests) | Swift Testing suites for BrowsererCore. |
 | [Config](Config), [Resources](Resources), [scripts](scripts) | Bundle metadata, entitlements, resources, and app build and install scripts. |
 

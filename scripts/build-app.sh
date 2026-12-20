@@ -42,7 +42,7 @@ done
 BIN_DIR="$(swift build --package-path "$ROOT" -c "$CONFIG" "${build_flags[@]}" --show-bin-path)"
 
 rm -rf "$APP"
-mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$HELPER/Contents/MacOS"
+mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$HELPER/Contents/MacOS" "$HELPER/Contents/Resources"
 cp "$BIN_DIR/Browserer" "$APP/Contents/MacOS/Browserer"
 cp "$BIN_DIR/BrowsererSettings" "$HELPER/Contents/MacOS/BrowsererSettings"
 cp "$PLIST_SRC" "$APP/Contents/Info.plist"
@@ -56,6 +56,8 @@ done
 if [[ -d "$ROOT/Resources" ]]; then
     cp -R "$ROOT/Resources/." "$APP/Contents/Resources/"
 fi
+cp "$ROOT/Resources/AppIcon.icns" "$HELPER/Contents/Resources/"
+cp "$ROOT/Config/Wordmark.pdf" "$HELPER/Contents/Resources/"
 printf 'APPL????' > "$APP/Contents/PkgInfo"
 printf 'APPL????' > "$HELPER/Contents/PkgInfo"
 

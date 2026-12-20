@@ -79,7 +79,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             // Drawn in sRGB like the icon, so no color conversion tables are built for it.
             button.window?.colorSpace = .sRGB
             button.image = StatusItemIcon.make()
-            button.toolTip = "Browserer"
+            button.toolTip = "browserer"
         }
         item.menu = menu
         statusItem = item
@@ -100,7 +100,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         }
 
         if loginItems.needsApproval {
-            let item = actionItem("Allow Browserer to Open at Login...", #selector(openLoginItemsSettings))
+            let item = actionItem("Allow browserer to Open at Login...", #selector(openLoginItemsSettings))
             item.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: "Needs approval")
             item.toolTip = "Open at login is on in Settings, but macOS is waiting for you to allow it in Login Items."
             menu.addItem(item)
@@ -110,9 +110,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if isSettingDefaultBrowser {
             menu.addItem(disabledItem("Waiting for confirmation..."))
         } else if isDefaultBrowser {
-            menu.addItem(disabledItem("Browserer is your default browser"))
+            menu.addItem(disabledItem("browserer is your default browser"))
         } else {
-            menu.addItem(actionItem("Make Browserer the Default Browser...", #selector(makeDefaultBrowser)))
+            menu.addItem(actionItem("Make browserer the Default Browser...", #selector(makeDefaultBrowser)))
         }
         menu.addItem(actionItem("Open Default Browser Settings...", #selector(openDefaultBrowserSettings)))
         menu.addItem(.separator())
@@ -128,9 +128,9 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         menu.addItem(.separator())
 
         menu.addItem(actionItem("Settings...", #selector(openSettings), key: ","))
-        menu.addItem(actionItem("About Browserer", #selector(showAbout)))
+        menu.addItem(actionItem("About browserer", #selector(showAbout)))
         menu.addItem(.separator())
-        menu.addItem(actionItem("Quit Browserer", #selector(quit), key: "q"))
+        menu.addItem(actionItem("Quit browserer", #selector(quit), key: "q"))
     }
 
     // MARK: - Recent links
@@ -211,7 +211,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         let alert = NSAlert()
         alert.alertStyle = .warning
-        alert.messageText = "Browserer could not become the default browser"
+        alert.messageText = "browserer could not become the default browser"
         alert.informativeText = "\(nsError.localizedDescription)\n\nYou can choose it in System Settings > Desktop & Dock > Default web browser."
         alert.addButton(withTitle: "OK")
         alert.addButton(withTitle: "Open System Settings")
@@ -232,7 +232,7 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     @objc func openSettings() {
         let helperURL = SettingsHelper.bundleURL(inside: Bundle.main.bundleURL)
         guard FileManager.default.fileExists(atPath: helperURL.path) else {
-            showSettingsError("Browserer Settings.app is missing from this copy of Browserer. Reinstall Browserer, or edit \(ConfigFileActions.abbreviated(config.fileURL)) directly.")
+            showSettingsError("The settings helper is missing from this copy of browserer. Reinstall browserer, or edit \(ConfigFileActions.abbreviated(config.fileURL)) directly.")
             return
         }
         let configuration = NSWorkspace.OpenConfiguration()

@@ -1,5 +1,5 @@
 name: Bug report
-description: Report a reproducible problem with Browserer.
+description: Report a reproducible problem with browserer.
 body:
   - type: input
     id: macos
@@ -11,8 +11,8 @@ body:
   - type: input
     id: browserer
     attributes:
-      label: Browserer version
-      description: Copy the version shown in About Browserer from the menu bar.
+      label: browserer version
+      description: Copy the version shown in About browserer from the menu bar.
     validations:
       required: true
   - type: textarea

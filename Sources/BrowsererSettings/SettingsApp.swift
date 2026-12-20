@@ -115,15 +115,15 @@ final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
     private static func makeMainMenu() -> NSMenu {
         let main = NSMenu()
 
-        let appMenu = NSMenu(title: "Browserer Settings")
-        appMenu.addItem(withTitle: "About Browserer", action: #selector(showAbout), keyEquivalent: "")
+        let appMenu = NSMenu(title: "browserer settings")
+        appMenu.addItem(withTitle: "About browserer", action: #selector(showAbout), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Hide Browserer Settings", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Hide browserer settings", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         let hideOthers = appMenu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
         hideOthers.keyEquivalentModifierMask = [.command, .option]
         appMenu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "Quit Browserer Settings", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit browserer settings", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         main.addItem(submenuItem(appMenu))
 
         let editMenu = NSMenu(title: "Edit")

@@ -19,7 +19,10 @@ for bundle in "$app" "$helper"; do
         echo "$bundle has version $version, expected $expected" >&2
         exit 1
     fi
+    icon="$(plutil -extract CFBundleIconFile raw "$plist")"
+    test -s "$bundle/Contents/Resources/$icon"
 done
+test -s "$helper/Contents/Resources/Wordmark.pdf"
 
 # Sum file lengths, independent of filesystem block size and compression.
 bytes=$(find "$app" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total }')

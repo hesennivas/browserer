@@ -1,5 +1,5 @@
 name: Feature request
-description: Suggest an improvement to Browserer.
+description: Suggest an improvement to browserer.
 body:
   - type: textarea
     id: use-case
@@ -12,6 +12,6 @@ body:
     id: proposal
     attributes:
       label: Proposed behavior
-      description: Describe how you would like Browserer to work.
+      description: Describe how you would like browserer to work.
     validations:
       required: true
