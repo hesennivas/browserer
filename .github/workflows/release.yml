@@ -3,6 +3,8 @@ name: Release
 on:
   push:
     branches: [deploy]
+    # A site-only change deploys through Railway and must not publish an app release.
+    paths-ignore: ['site/**']
   workflow_dispatch:
 
 permissions:
