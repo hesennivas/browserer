@@ -22,7 +22,8 @@ separate Settings helper app.
 - `Config/` - `Info.plist`, `Settings-Info.plist` (the helper) and entitlements used by `scripts/build-app.sh`.
 - `Resources/` - files copied verbatim into `Contents/Resources` (app icon, etc.). Do not use SwiftPM resources.
 - `site/` - the static landing page at browserer.hesennivas.com. No build step: Railway serves the folder as is
-  and deploys it from `develop` only when files under `site/` change. CI skips site-only changes.
+  and deploys it from `develop` only when files under `site/` change. CI and the release workflow skip
+  site-only changes.
 
 `Sources/BrowsererCore/Core/Contracts.swift` defines the seams between the link pipeline and the AppKit
 components. Change a contract only when necessary and update every conformer in the same change.

@@ -84,6 +84,8 @@ Back the key up, for example through an encrypted keychain backup. Installed app
 
 The release job also uploads the disk image a second time as `Browserer.dmg`, so the site can link to `https://github.com/hesennivas/browserer/releases/latest/download/Browserer.dmg` and never needs a change for a new version. That link follows the same `/releases/latest` rules as the feed. `SHA256SUMS`, the feed and the Homebrew cask keep using the versioned names.
 
+A push to `deploy` that only changes `site/` does not start a release. The site deploys from `develop` through Railway.
+
 ### Homebrew
 
 Once `hesennivas/homebrew-tap` exists, create a [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) under Developer settings. Choose the tap owner, set an expiration, select **Only select repositories** and choose only `homebrew-tap`. Grant repository **Contents: Read and write**. Save it as `HOMEBREW_TAP_TOKEN` in browserer. It needs to push to the tap's default branch.
