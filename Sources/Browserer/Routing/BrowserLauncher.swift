@@ -9,7 +9,7 @@ import os
 /// (see `openWithArguments`).
 @MainActor
 final class BrowserLauncher: BrowserLaunching {
-    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "BrowserLauncher")
+    private let logger = Logger(subsystem: "com.hesennivas.browserer", category: "BrowserLauncher")
 
     func open(_ url: URL, in target: BrowserTarget, options: LaunchOptions) {
         let family = BrowserFamily.detect(bundleID: target.bundleID)

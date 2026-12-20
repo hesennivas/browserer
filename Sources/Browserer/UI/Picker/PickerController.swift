@@ -32,8 +32,8 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     /// True between the off-screen warm-up order-in and the following run loop turn.
     private var isWarmingUp = false
 
-    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "PickerController")
-    private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Picker")
+    private let logger = Logger(subsystem: "com.hesennivas.browserer", category: "PickerController")
+    private let signposter = OSSignposter(subsystem: "com.hesennivas.browserer", category: "Picker")
     private let clock = ContinuousClock()
 
     init(targets: (any BrowserProviding)?, iconProvider: (any BrowserIconProviding)?) {

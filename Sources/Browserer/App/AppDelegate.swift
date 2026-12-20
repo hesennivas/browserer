@@ -4,7 +4,7 @@ import os
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let log = Logger(subsystem: "app.browserer.Browserer", category: "launch")
+    private let log = Logger(subsystem: "com.hesennivas.browserer", category: "launch")
 
     private var config: (any ConfigProviding)?
     private var browsers: (any BrowserProviding)?

@@ -119,7 +119,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     }
 
     private let profileExpanders: [any ProfileExpanding]
-    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "BrowserRegistry")
+    private let logger = Logger(subsystem: "com.hesennivas.browserer", category: "BrowserRegistry")
 
     private var targetSettings = TargetSettings()
     private var extraBundleIDs: Set<String> = []
@@ -388,7 +388,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
             guard let info = readAppBundleInfo(at: appURL) else { continue }
             let bundleID = info.bundleID
 
-            if bundleID == ownBundleID || bundleID == "app.browserer.Browserer" {
+            if bundleID == ownBundleID || bundleID == "com.hesennivas.browserer" {
                 continue
             }
 
@@ -469,7 +469,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         let wantedNativeBundleIDs = NativeAppHandoff.presetBundleIDs.union(extraBundleIDs)
         var nativeApps: [BrowserTarget] = []
         for bundleID in wantedNativeBundleIDs {
-            if bundleID.isEmpty || bundleID == ownBundleID || bundleID == "app.browserer.Browserer" {
+            if bundleID.isEmpty || bundleID == ownBundleID || bundleID == "com.hesennivas.browserer" {
                 continue
             }
             if bestByBundleID[bundleID] != nil {
@@ -634,7 +634,7 @@ private final class DirectoryWatcher: @unchecked Sendable {
     private let debounceInterval: TimeInterval
     private let fileFilter: (@Sendable (String) -> Bool)?
     private let onEvent: @Sendable () -> Void
-    private let queue = DispatchQueue(label: "app.browserer.BrowserRegistry.fsevents", qos: .utility)
+    private let queue = DispatchQueue(label: "com.hesennivas.browserer.BrowserRegistry.fsevents", qos: .utility)
 
     private var stream: FSEventStreamRef?
     private var debounceWorkItem: DispatchWorkItem?

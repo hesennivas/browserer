@@ -6,7 +6,7 @@ import Foundation
 /// Settings use is returned when the helper quits. The two processes share nothing but
 /// config.toml: the helper writes it, and the app picks the change up through its file watcher.
 public enum SettingsHelper {
-    public static let bundleIdentifier = "app.browserer.Browserer.Settings"
+    public static let bundleIdentifier = "com.hesennivas.browserer.settings"
 
     /// Launch argument naming the config.toml the helper edits, so both processes use the same
     /// file even when the app was started with a different `XDG_CONFIG_HOME` than the helper gets

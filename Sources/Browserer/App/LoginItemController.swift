@@ -10,7 +10,7 @@ import ServiceManagement
 @MainActor
 final class LoginItemController {
     private let service = SMAppService.mainApp
-    private let log = Logger(subsystem: "app.browserer.Browserer", category: "LoginItem")
+    private let log = Logger(subsystem: "com.hesennivas.browserer", category: "LoginItem")
     private var wantsLaunchAtLogin: Bool?
 
     /// True when the setting is on but the user still has to allow the login item in System Settings.

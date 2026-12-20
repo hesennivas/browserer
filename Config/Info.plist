@@ -9,7 +9,7 @@
 	<key>CFBundleExecutable</key>
 	<string>Browserer</string>
 	<key>CFBundleIdentifier</key>
-	<string>app.browserer.Browserer</string>
+	<string>com.hesennivas.browserer</string>
 	<key>CFBundleInfoDictionaryVersion</key>
 	<string>6.0</string>
 	<key>CFBundleName</key>

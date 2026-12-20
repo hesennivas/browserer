@@ -16,7 +16,7 @@ public final class ConfigStore: ConfigProviding {
 
     private let decoder = TOMLDecoder()
     private let debounceInterval: TimeInterval
-    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "ConfigStore")
+    private let logger = Logger(subsystem: "com.hesennivas.browserer", category: "ConfigStore")
 
     private var observers: [@MainActor (AppConfig) -> Void] = []
     private var lastKnownData: Data?
@@ -267,7 +267,7 @@ private final class ConfigDirectoryWatcher: @unchecked Sendable {
     private let fileURL: URL
     private let debounceInterval: TimeInterval
     private let onEvent: @Sendable () -> Void
-    private let queue = DispatchQueue(label: "app.browserer.ConfigStore.watch", qos: .utility)
+    private let queue = DispatchQueue(label: "com.hesennivas.browserer.ConfigStore.watch", qos: .utility)
 
     private var dirSource: (any DispatchSourceFileSystemObject)?
     private var fileSource: (any DispatchSourceFileSystemObject)?

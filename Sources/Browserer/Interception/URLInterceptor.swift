@@ -9,8 +9,8 @@ import os
 final class URLInterceptor: NSObject, LinkIntercepting {
     private let cleaner: any URLCleaning
     var cleansURLs = true
-    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "URLInterceptor")
-    private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Interception")
+    private let logger = Logger(subsystem: "com.hesennivas.browserer", category: "URLInterceptor")
+    private let signposter = OSSignposter(subsystem: "com.hesennivas.browserer", category: "Interception")
     private var handler: (@MainActor (InterceptedLink) -> Void)?
     private var isInstalled = false
 
@@ -116,7 +116,7 @@ final class URLInterceptor: NSObject, LinkIntercepting {
         guard let bundleID = NSRunningApplication(processIdentifier: pid)?.bundleIdentifier else {
             return nil
         }
-        if bundleID == Bundle.main.bundleIdentifier || bundleID == "app.browserer.Browserer" {
+        if bundleID == Bundle.main.bundleIdentifier || bundleID == "com.hesennivas.browserer" {
             return nil
         }
         return bundleID

@@ -52,8 +52,8 @@ public final class LinkCoordinator {
     private let targetWaitTimeout: Duration
     private let schedule: Scheduler
 
-    private let logger = Logger(subsystem: "app.browserer.Browserer", category: "LinkCoordinator")
-    private let signposter = OSSignposter(subsystem: "app.browserer.Browserer", category: "Pipeline")
+    private let logger = Logger(subsystem: "com.hesennivas.browserer", category: "LinkCoordinator")
+    private let signposter = OSSignposter(subsystem: "com.hesennivas.browserer", category: "Pipeline")
 
     public let history: RecentLinksStore
 

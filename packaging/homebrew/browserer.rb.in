@@ -14,9 +14,9 @@ cask "browserer" do
 
   zap trash: [
     "~/.config/browserer",
-    "~/Library/Caches/app.browserer.Browserer",
-    "~/Library/Caches/app.browserer.Browserer.Settings",
-    "~/Library/Preferences/app.browserer.Browserer.plist",
-    "~/Library/Preferences/app.browserer.Browserer.Settings.plist",
+    "~/Library/Caches/com.hesennivas.browserer",
+    "~/Library/Caches/com.hesennivas.browserer.settings",
+    "~/Library/Preferences/com.hesennivas.browserer.plist",
+    "~/Library/Preferences/com.hesennivas.browserer.settings.plist",
   ]
 end
