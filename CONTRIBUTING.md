@@ -18,8 +18,13 @@ Use macOS 14 or later and Xcode with a Swift 6 toolchain. Run `make build` and `
 - `make build` or `swift build` builds in debug mode.
 - `make test` or `swift test` runs the unit tests.
 - `make app` builds the stripped, ad-hoc signed universal `build/Browserer.app` and saves symbols in `build/dSYMs/`. Use `CONFIG=debug ./scripts/build-app.sh` for symbols in the executable and debug-only hooks.
+- `scripts/release.sh --dry-run` builds and verifies local release files under `build/release/`. Open the DMG directly in Finder to check the puzzle background, icon placement and filename contrast.
 - `make install` builds and replaces `/Applications/Browserer.app` and registers it with LaunchServices. `make run` installs and launches it.
 - `make clean` deletes generated build output.
+
+## DMG layout
+
+[background.swift](packaging/dmg/background.swift) draws the grid at 1x and 2x during packaging. Finder supplies both draggable icons and their labels. Keep their centers aligned to the grid when changing the artwork. If the window size or icon positions change, edit [layout.py](packaging/dmg/layout.py) and regenerate `packaging/dmg/FinderLayout` with the versions listed in that script. Normal builds use the checked-in layout and require no Python packages.
 
 ## Engineering guidelines
 
