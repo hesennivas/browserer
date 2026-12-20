@@ -47,11 +47,13 @@ Hold Option while clicking a link to skip rules and always get the picker.
 
 Settings are stored in `~/.config/browserer/config.toml` and reload as soon as you save. Most people only need the Settings app. See [docs/configuration.md](docs/configuration.md) for every option and the full rules syntax.
 
-Inspired by [Browserosaurus](https://github.com/will-stone/browserosaurus).
-
 ## Privacy
 
 No telemetry. The only network activity is short-link expansion, which you can turn off in Settings. Everything else stays on your Mac.
+
+## Credits
+
+Inspired by [Browserosaurus](https://github.com/will-stone/browserosaurus).
 
 ## License
 
