@@ -7,7 +7,7 @@ cask "browserer" do
   desc "Browser picker and link router"
   homepage "https://github.com/hesennivas/browserer"
 
-  auto_updates false
+  auto_updates true
   depends_on macos: ">= :sonoma"
 
   app "Browserer.app"
@@ -16,6 +16,7 @@ cask "browserer" do
     "~/.config/browserer",
     "~/Library/Caches/com.hesennivas.browserer",
     "~/Library/Caches/com.hesennivas.browserer.settings",
+    "~/Library/HTTPStorages/com.hesennivas.browserer",
     "~/Library/Preferences/com.hesennivas.browserer.plist",
     "~/Library/Preferences/com.hesennivas.browserer.settings.plist",
   ]

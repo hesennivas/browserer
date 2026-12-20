@@ -246,6 +246,35 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
     }
 }
 
+/// The `[updates]` table: how browserer looks for and installs new versions.
+public struct UpdateSettings: Hashable, Sendable, Codable {
+    /// Checks the update feed in the background, once a day.
+    public var checkAutomatically = true
+    /// Downloads updates in the background and installs them once browserer is idle (or on quit).
+    /// Has no effect while `checkAutomatically` is off.
+    public var installAutomatically = false
+
+    public init(checkAutomatically: Bool = true, installAutomatically: Bool = false) {
+        self.checkAutomatically = checkAutomatically
+        self.installAutomatically = installAutomatically
+    }
+
+    /// Whether updates are downloaded and installed without asking: both settings are on.
+    public var installsAutomatically: Bool { checkAutomatically && installAutomatically }
+
+    enum CodingKeys: String, CodingKey {
+        case checkAutomatically = "check_automatically"
+        case installAutomatically = "install_automatically"
+    }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = UpdateSettings()
+        checkAutomatically = try c.decodeIfPresent(Bool.self, forKey: .checkAutomatically) ?? d.checkAutomatically
+        installAutomatically = try c.decodeIfPresent(Bool.self, forKey: .installAutomatically) ?? d.installAutomatically
+    }
+}
+
 /// The `[targets]` table: which targets the picker lists, and in what order.
 public struct TargetSettings: Hashable, Sendable, Codable {
     /// Targets in picker order. Targets not listed follow, in default order.
@@ -280,6 +309,7 @@ public struct TargetSettings: Hashable, Sendable, Codable {
 /// The whole user configuration.
 public struct AppConfig: Hashable, Sendable, Codable {
     public var general = GeneralSettings()
+    public var updates = UpdateSettings()
     /// Single-key picker hotkeys keyed by `TargetID.rawValue`.
     public var hotkeys: [String: String] = [:]
     public var targets = TargetSettings()
@@ -289,6 +319,7 @@ public struct AppConfig: Hashable, Sendable, Codable {
 
     enum CodingKeys: String, CodingKey {
         case general
+        case updates
         case hotkeys
         case targets
         case rules
@@ -297,6 +328,7 @@ public struct AppConfig: Hashable, Sendable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         general = try c.decodeIfPresent(GeneralSettings.self, forKey: .general) ?? GeneralSettings()
+        updates = try c.decodeIfPresent(UpdateSettings.self, forKey: .updates) ?? UpdateSettings()
         hotkeys = try c.decodeIfPresent([String: String].self, forKey: .hotkeys) ?? [:]
         targets = try c.decodeIfPresent(TargetSettings.self, forKey: .targets) ?? TargetSettings()
         rules = try c.decodeIfPresent([RoutingRule].self, forKey: .rules) ?? []

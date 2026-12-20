@@ -81,6 +81,8 @@ struct GeneralSettingsView: View {
                 }
             }
 
+            UpdatesSection()
+
             Section("Configuration File") {
                 LabeledContent("Location") {
                     Text(ConfigFileActions.abbreviated(model.fileURL))
