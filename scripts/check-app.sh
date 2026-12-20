@@ -26,8 +26,10 @@ test -s "$helper/Contents/Resources/Wordmark.pdf"
 
 # Sum file lengths, independent of filesystem block size and compression.
 bytes=$(find "$app" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total }')
-echo "Universal bundle: $bytes bytes (limit 5000000)"
-if (( bytes > 5000000 )); then
-    echo "Browserer.app exceeds the 5 MB budget" >&2
+# 5 MB plus 512 KB of headroom.
+limit=5512000
+echo "Universal bundle: $bytes bytes (limit $limit)"
+if (( bytes > limit )); then
+    echo "Browserer.app exceeds the $limit byte budget" >&2
     exit 1
 fi

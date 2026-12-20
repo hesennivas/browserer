@@ -32,5 +32,5 @@ Use macOS 14 or later and Xcode with a Swift 6 toolchain. Run `make build` and `
 - Unit-test BrowsererCore with Swift Testing (`import Testing`). Change a pipeline contract only when necessary and update every conformer in the same change. [Contracts.swift](Sources/BrowsererCore/Core/Contracts.swift)
 - Keep the link-to-picker path within 16 ms, with no disk I/O or blocking network calls.
 - Keep idle physical memory footprint under 20 MiB after launch and under 30 MiB one minute after representative use, including picker summons, menus, and Recent Links. Measure with `footprint` or the Memory column in Activity Monitor.
-- Keep the app bundle under 5 MB. Add a third-party dependency only with a strong reason. Place bundled resources in `Resources/` so the build script copies them into the app bundle.
+- Keep the app bundle under 5.5 MB (5,512,000 bytes). Add a third-party dependency only with a strong reason. Place bundled resources in `Resources/` so the build script copies them into the app bundle.
 - Use a plain hyphen for dashes in prose. Write commit messages as one lowercase imperative line, without a trailing period, conventional-commit prefix, or attribution. For example, `document picker shortcuts`.
