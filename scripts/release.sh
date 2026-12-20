@@ -31,9 +31,17 @@ name="Browserer-$version"
 mkdir -p "$out"
 work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/browserer.XXXXXXXX")"
 export SIGN_KEYCHAIN="$work/signing.keychain-db"
+volume="$work/volume"
+mounted=false
 cleanup() {
     if [[ -f "$SIGN_KEYCHAIN" ]]; then
         security delete-keychain "$SIGN_KEYCHAIN" || echo "::warning::Could not unregister temporary keychain" >&2
+    fi
+    if "$mounted"; then
+        diskutil eject "$volume" || {
+            echo "::warning::Could not eject $volume, leaving temporary directory in place" >&2
+            return
+        }
     fi
     rm -rf "$work"
 }
@@ -76,14 +84,28 @@ scripts/check-app.sh
 # Both downloads must contain the stapled app.
 ditto -c -k --keepParent "$app" "$out/$name.zip"
 ditto -c -k --keepParent build/dSYMs "$out/$name-dSYMs.zip"
-mkdir "$work/volume"
-ditto "$app" "$work/volume/Browserer.app"
-ln -s /Applications "$work/volume/Applications"
+# Creating an image directly from a folder can strip .DS_Store. Write the
+# Finder layout on a private volume before compressing the entire disk.
 dmg="$out/$name.dmg"
-if diskutil image create from --help >/dev/null 2>&1; then
-    diskutil image create from --volumeName browserer --format UDZO "$work/volume" "$dmg"
+swift packaging/dmg/background.swift "$work/background.tiff"
+if diskutil image create blank --help >/dev/null 2>&1; then
+    diskutil image create blank --size 64M --volumeName browserer --format RAW "$work/disk.raw"
+    diskutil image attach --nobrowse --mountPoint "$volume" "$work/disk.raw"
 else
-    hdiutil create -volname browserer -srcfolder "$work/volume" -format UDZO -fs HFS+ "$dmg"
+    hdiutil create -size 64m -volname browserer -fs APFS "$work/disk.dmg"
+    hdiutil attach -nobrowse -mountpoint "$volume" "$work/disk.dmg"
+fi
+mounted=true
+ditto "$app" "$volume/Browserer.app"
+ln -s /Applications "$volume/Applications"
+cp "$work/background.tiff" "$volume/.background.tiff"
+cp packaging/dmg/FinderLayout "$volume/.DS_Store"
+diskutil eject "$volume"
+mounted=false
+if [[ -f "$work/disk.raw" ]]; then
+    diskutil image create from --format UDZO "$work/disk.raw" "$dmg"
+else
+    hdiutil convert "$work/disk.dmg" -format UDZO -o "$dmg"
 fi
 if "$signed"; then
     codesign --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" --timestamp "$dmg"
