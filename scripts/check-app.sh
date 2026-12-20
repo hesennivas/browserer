@@ -3,11 +3,58 @@ set -euo pipefail
 
 app=build/Browserer.app
 helper="$app/Contents/Helpers/Browserer Settings.app"
+updates="$app/Contents/Frameworks/libBrowsererUpdates.dylib"
+sparkle="$app/Contents/Frameworks/Sparkle.framework/Versions/B"
 codesign --verify --deep --strict "$app"
 for arch in arm64 x86_64; do
-    lipo "$app/Contents/MacOS/Browserer" -verify_arch "$arch"
-    lipo "$helper/Contents/MacOS/BrowsererSettings" -verify_arch "$arch"
+    for binary in "$app/Contents/MacOS/Browserer" "$helper/Contents/MacOS/BrowsererSettings" "$updates" \
+                  "$sparkle/Sparkle" "$sparkle/Autoupdate" "$sparkle/Updater.app/Contents/MacOS/Updater"; do
+        lipo "$binary" -verify_arch "$arch"
+    done
 done
+
+# Launch loads neither SwiftUI nor Sparkle: the app loads the updater library after launch, and
+# only that library links Sparkle, from next to itself.
+for binary in "$app/Contents/MacOS/Browserer" "$helper/Contents/MacOS/BrowsererSettings"; do
+    if otool -L "$binary" | grep -qE 'Sparkle|BrowsererUpdates'; then
+        echo "$binary must not link the updater" >&2
+        exit 1
+    fi
+done
+if otool -L "$app/Contents/MacOS/Browserer" | grep -q SwiftUI; then
+    echo "Browserer must not link SwiftUI" >&2
+    exit 1
+fi
+rpaths() { otool -l "$1" | awk '$1 == "cmd" && $2 == "LC_RPATH" { getline; getline; print $2 }' | sort -u; }
+if [[ -n "$(rpaths "$app/Contents/MacOS/Browserer")" || "$(rpaths "$updates")" != @loader_path ]]; then
+    echo "Runpaths must stay inside the bundle" >&2
+    exit 1
+fi
+if [[ -e "$sparkle/XPCServices" ]]; then
+    echo "Sparkle's XPC services are for sandboxed apps and must not ship" >&2
+    exit 1
+fi
+plist="$app/Contents/Info.plist"
+feed="$(plutil -extract SUFeedURL raw "$plist")"
+for key in SUVerifyUpdateBeforeExtraction SURequireSignedFeed SURequireFeedBundleIdentifier; do
+    if [[ "$(plutil -extract "$key" raw "$plist")" != true ]]; then
+        echo "$key must be true" >&2
+        exit 1
+    fi
+done
+if [[ "$(plutil -extract SUAllowsPackageUpdates raw "$plist")" != false ]]; then
+    echo "SUAllowsPackageUpdates must be false" >&2
+    exit 1
+fi
+# A local rehearsal may serve its feed from this Mac; anything else must use https.
+if [[ "$feed" != https://* && "$feed" != http://127.0.0.1[:/]* && "$feed" != http://localhost[:/]* ]]; then
+    echo "SUFeedURL must use https: $feed" >&2
+    exit 1
+fi
+if [[ "${REQUIRE_UPDATE_KEY:-}" == 1 && -z "$(plutil -extract SUPublicEDKey raw "$plist")" ]]; then
+    echo "SUPublicEDKey is empty: this build could never update itself" >&2
+    exit 1
+fi
 
 # Both About panels read these two strings. Local builds choose a timestamp at build time.
 build="$(plutil -extract CFBundleVersion raw "$app/Contents/Info.plist")"
@@ -26,8 +73,9 @@ test -s "$helper/Contents/Resources/Wordmark.pdf"
 
 # Sum file lengths, independent of filesystem block size and compression.
 bytes=$(find "$app" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total }')
-# 5 MB plus 512 KB of headroom.
-limit=5512000
+# 8 MB, measured on the CI toolchain that builds releases (about 300 KB larger than a local
+# build). Sparkle accounts for about 2.2 MB.
+limit=8000000
 echo "Universal bundle: $bytes bytes (limit $limit)"
 if (( bytes > limit )); then
     echo "Browserer.app exceeds the $limit byte budget" >&2

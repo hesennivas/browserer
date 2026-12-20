@@ -27,6 +27,7 @@ Then open browserer and choose **Make browserer the Default Browser...** from it
 - **Link bursts** - links that arrive together queue up so you can handle them one by one.
 - **Recent Links** - reopen recent links from the menu bar.
 - **Settings app** - reorder or hide browsers, assign hotkeys, and manage rules, or edit the config file directly.
+- **Updates** - checks for new versions once a day and shows a dot on the menu bar icon when one is out. Optionally installs them while you are away, never while a link is open.
 
 Hold Option while clicking a link to skip rules and always get the picker.
 
@@ -49,7 +50,7 @@ Settings are stored in `~/.config/browserer/config.toml` and reload as soon as y
 
 ## Privacy
 
-No telemetry. The only network activity is short-link expansion, which you can turn off in Settings. Everything else stays on your Mac.
+No telemetry. browserer goes online for two things, and you can turn off both in Settings: short-link expansion, and a daily update check that sends nothing but the app version. Everything else stays on your Mac.
 
 ## Credits
 

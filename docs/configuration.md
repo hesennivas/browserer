@@ -11,6 +11,8 @@ browserer creates a commented template at `~/.config/browserer/config.toml` on f
 | `general.launch_at_login` | `false` | Register browserer as a login item. |
 | `general.force_picker_modifier` | `"option"` | Bypass routing when held as the link arrives. Also accepts `"shift"`, `"control"`, `"command"`, `"fn"`, or `"none"` to disable the override. |
 | `general.native_app_handoff` | `true` | Try built-in native app hand-off after user rules. |
+| `updates.check_automatically` | `true` | Check for a new version once a day. |
+| `updates.install_automatically` | `false` | Download updates in the background and install them while browserer is idle. Has no effect while `updates.check_automatically` is `false`. |
 | `hotkeys` | Empty table | Map quoted target IDs to single ASCII letters or digits `1` through `9`. browserer assigns available keys automatically to remaining targets. |
 | `targets.order` | `[]` | List target IDs to show first, in the given order. Other targets follow in their default order. |
 | `targets.hidden` | `[]` | Hide these target IDs from the picker. Rules can still open them. |
@@ -62,6 +64,16 @@ A path prefix can further narrow any rule with a host. Within a tier, browserer 
 ## Live reload and recovery
 
 browserer watches the file and reloads saves automatically, with a 150 ms debounce. Missing keys use their defaults, and unknown keys are ignored. On a syntax or type error, browserer keeps the last valid settings in memory, or starts with defaults if it has never loaded a valid file. The menu bar and Settings show the error. Fix and save the file to restore normal editing. Settings refuses to overwrite an invalid file. Settings saves rewrite the file in a standard layout and can remove comments and unknown keys.
+
+## Updates
+
+browserer updates itself with [Sparkle](https://sparkle-project.org). The update check downloads a small feed from the project's latest GitHub release. The request carries the user agent `browserer/<version> Sparkle/<version>` and nothing else about your Mac. Each update is a ZIP that must carry a valid EdDSA signature from the project's release key, in a feed signed with the same key, and the new app must also pass macOS code signing checks. browserer never installs an older version.
+
+A check started from **Check for Updates...** in the menu, or **Check Now** in Settings, shows its result in a window. Automatic checks never open a window while the menu bar icon is shown. Instead, a found update puts a dot on the icon and an **Update Available...** item at the top of the menu. With the icon hidden, the window opens instead, but never while browserer is in use.
+
+With `install_automatically`, the update downloads in the background and installs when browserer quits, or earlier once browserer is idle. Idle means no link in the picker or waiting, no open menu or Settings window, and no keyboard or pointer input for two minutes. browserer then quits, installs and relaunches within a few seconds. Until then the menu offers **Install Update and Relaunch**.
+
+The update window's **Automatically download and install updates in the future** checkbox sets `install_automatically` in this file, so Settings and the file always agree.
 
 ## Short-link expansion
 

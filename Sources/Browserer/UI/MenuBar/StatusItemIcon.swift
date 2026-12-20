@@ -5,23 +5,25 @@ import AppKit
 /// The image is rasterized once into 1x and 2x grayscale bitmaps instead of using an SF Symbol or
 /// a drawing handler, which AppKit renders through several color conversions whose lookup tables
 /// (a few hundred kilobytes each) stay allocated for the life of the process.
+///
+/// The badged variant adds a dot at the top right, clear of the glyph, while an update waits.
 @MainActor
 enum StatusItemIcon {
     static let pointSize = NSSize(width: 18, height: 18)
 
-    static func make() -> NSImage {
+    static func make(badged: Bool = false) -> NSImage {
         let image = NSImage(size: pointSize)
         for scale in [1, 2] {
-            if let rep = rasterize(scale: CGFloat(scale)) {
+            if let rep = rasterize(scale: CGFloat(scale), badged: badged) {
                 image.addRepresentation(rep)
             }
         }
         image.isTemplate = true
-        image.accessibilityDescription = "browserer"
+        image.accessibilityDescription = badged ? "browserer, update available" : "browserer"
         return image
     }
 
-    private static func rasterize(scale: CGFloat) -> NSBitmapImageRep? {
+    private static func rasterize(scale: CGFloat, badged: Bool) -> NSBitmapImageRep? {
         let width = Int(pointSize.width * scale)
         let height = Int(pointSize.height * scale)
         guard let context = CGContext(
@@ -36,6 +38,10 @@ enum StatusItemIcon {
         context.scaleBy(x: scale, y: scale)
         context.setFillColor(gray: 0, alpha: 1)
         context.addPath(makePath())
+        if badged {
+            // Above the bowl and right of the stem, so it never touches the glyph.
+            context.addEllipse(in: CGRect(x: 13.0, y: 12.5, width: 4.5, height: 4.5))
+        }
         context.fillPath()
         guard let cgImage = context.makeImage() else { return nil }
         let rep = NSBitmapImageRep(cgImage: cgImage)

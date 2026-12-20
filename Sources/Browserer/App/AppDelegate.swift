@@ -1,5 +1,6 @@
 import AppKit
 import BrowsererCore
+import BrowsererKit
 import os
 
 @MainActor
@@ -14,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var menuBar: MenuBarController?
     /// Created after launch: talking to the login item service is not needed to handle links.
     private var loginItems: LoginItemController?
+    /// Created with the menu bar and started once launch has settled: updates are never on the link path.
+    private var updates: UpdateController?
 
     /// Links received before `applicationDidFinishLaunching`, typically the one that cold-launched
     /// the app. They are handled once the browser list is started and the picker is prewarmed.
@@ -96,6 +99,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         picker?.apply(PickerSettings(position: config.general.pickerPosition, hotkeys: config.hotkeyMap))
         menuBar?.isStatusItemVisible = config.general.showMenuBarIcon
         loginItems?.apply(launchAtLogin: config.general.launchAtLogin)
+        updates?.apply(config.updates)
     }
 
     private func receive(_ link: InterceptedLink) {
@@ -109,9 +113,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func installMenuBar() {
         guard menuBar == nil, let coordinator, let browsers, let config else { return }
         let loginItems = LoginItemController()
-        let menuBar = MenuBarController(coordinator: coordinator, browsers: browsers, config: config, loginItems: loginItems)
+        let updates = makeUpdateController()
+        let menuBar = MenuBarController(
+            coordinator: coordinator,
+            browsers: browsers,
+            config: config,
+            loginItems: loginItems,
+            updates: updates
+        )
         menuBar.isStatusItemVisible = config.config.general.showMenuBarIcon
+        updates.onStatusChange = { [weak menuBar] in menuBar?.updateStatusItemImage() }
+        updates.apply(config.config.updates)
         self.menuBar = menuBar
+        self.updates = updates
 
         if let uptime = ProcessInfo.processInfo.uptimeSinceProcessStart {
             log.debug("ready \(uptime * 1000, format: .fixed(precision: 1)) ms after process start")
@@ -122,6 +136,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self, let config else { return }
             self.loginItems = loginItems
             loginItems.apply(launchAtLogin: config.config.general.launchAtLogin)
+            // Loading the feed is asynchronous; starting the updater only reads its settings.
+            self.updates?.start()
+        }
+    }
+
+    private func makeUpdateController() -> UpdateController {
+        UpdateController(
+            activity: { [weak self] in self?.activity ?? AppActivity() },
+            canShowReminders: { [weak self] in self?.menuBar?.isStatusItemVisible ?? false },
+            saveSettings: { [weak self] settings in self?.saveUpdateSettings(settings) }
+        )
+    }
+
+    /// What browserer is doing, for deciding when an update may interrupt.
+    private var activity: AppActivity {
+        let isHandlingLink = (coordinator.map { $0.current != nil || $0.pendingCount > 0 } ?? false)
+            || (picker?.isVisible ?? false)
+        let isSettingsOpen = !NSRunningApplication
+            .runningApplications(withBundleIdentifier: SettingsHelper.bundleIdentifier).isEmpty
+        return AppActivity(
+            isHandlingLink: isHandlingLink,
+            isMenuOpen: menuBar?.isMenuOpen ?? false,
+            isSettingsOpen: isSettingsOpen
+        )
+    }
+
+    /// Writes update settings changed in Sparkle's alert back to config.toml, which Settings watches.
+    private func saveUpdateSettings(_ settings: UpdateSettings) {
+        guard let config, config.config.updates != settings else { return }
+        do {
+            try config.update { $0.updates = settings }
+        } catch {
+            log.error("could not save update settings: \(String(describing: error), privacy: .public)")
         }
     }
 }

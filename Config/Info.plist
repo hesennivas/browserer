@@ -30,6 +30,27 @@
 	<string>NSApplication</string>
 	<key>NSHumanReadableCopyright</key>
 	<string>MIT License</string>
+	<!--
+	  Updates (Sparkle). The feed is the appcast.xml of the latest GitHub release. SUPublicEDKey is
+	  the public half of the update signing key (docs/RELEASING.md); builds without it have no
+	  updater. scripts/build-app.sh can override both for a local release rehearsal.
+	-->
+	<key>SUFeedURL</key>
+	<string>https://github.com/hesennivas/browserer/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>CE+al75ewrYR0z9JPc6pwMRYTsTDTCZuvf5O+MEauWw=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+	<key>SUVerifyUpdateBeforeExtraction</key>
+	<true/>
+	<key>SURequireSignedFeed</key>
+	<true/>
+	<key>SURequireFeedBundleIdentifier</key>
+	<true/>
+	<key>SUAllowsPackageUpdates</key>
+	<false/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

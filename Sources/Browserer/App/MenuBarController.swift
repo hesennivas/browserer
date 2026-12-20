@@ -16,22 +16,27 @@ final class MenuBarController: NSObject, NSMenuDelegate {
     private let browsers: any BrowserProviding
     private let config: any ConfigProviding
     private let loginItems: LoginItemController
+    private let updates: UpdateController
     private var history: RecentLinksStore { coordinator.history }
 
     private var statusItem: NSStatusItem?
     private let menu = NSMenu()
     private var isSettingDefaultBrowser = false
+    /// True while the menu is open: an update never installs by itself then.
+    private(set) var isMenuOpen = false
 
     init(
         coordinator: LinkCoordinator,
         browsers: any BrowserProviding,
         config: any ConfigProviding,
-        loginItems: LoginItemController
+        loginItems: LoginItemController,
+        updates: UpdateController
     ) {
         self.coordinator = coordinator
         self.browsers = browsers
         self.config = config
         self.loginItems = loginItems
+        self.updates = updates
         super.init()
         menu.delegate = self
         menu.autoenablesItems = false
@@ -78,14 +83,35 @@ final class MenuBarController: NSObject, NSMenuDelegate {
         if let button = item.button {
             // Drawn in sRGB like the icon, so no color conversion tables are built for it.
             button.window?.colorSpace = .sRGB
-            button.image = StatusItemIcon.make()
             button.toolTip = "browserer"
         }
         item.menu = menu
         statusItem = item
+        updateStatusItemImage()
     }
 
+    /// Shows or clears the update dot. Called when the update status changes.
+    func updateStatusItemImage() {
+        guard let button = statusItem?.button else { return }
+        let badged = updates.status.needsAttention
+        if badged != isIconBadged || button.image == nil {
+            isIconBadged = badged
+            button.image = StatusItemIcon.make(badged: badged)
+            button.toolTip = badged ? "browserer - update available" : "browserer"
+        }
+    }
+
+    private var isIconBadged = false
+
     // MARK: - NSMenuDelegate
+
+    func menuWillOpen(_ menu: NSMenu) {
+        if menu === self.menu { isMenuOpen = true }
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        if menu === self.menu { isMenuOpen = false }
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         guard menu === self.menu else { return }
@@ -103,6 +129,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             let item = actionItem("Allow browserer to Open at Login...", #selector(openLoginItemsSettings))
             item.image = NSImage(systemSymbolName: "exclamationmark.circle.fill", accessibilityDescription: "Needs approval")
             item.toolTip = "Open at login is on in Settings, but macOS is waiting for you to allow it in Login Items."
+            menu.addItem(item)
+            menu.addItem(.separator())
+        }
+
+        if let item = updateStatusItem() {
             menu.addItem(item)
             menu.addItem(.separator())
         }
@@ -129,6 +160,11 @@ final class MenuBarController: NSObject, NSMenuDelegate {
 
         menu.addItem(actionItem("Settings...", #selector(openSettings), key: ","))
         menu.addItem(actionItem("About browserer", #selector(showAbout)))
+        if updates.isSupported {
+            let check = actionItem("Check for Updates...", #selector(checkForUpdates))
+            check.isEnabled = updates.canCheckForUpdates
+            menu.addItem(check)
+        }
         menu.addItem(.separator())
         menu.addItem(actionItem("Quit browserer", #selector(quit), key: "q"))
     }
@@ -281,6 +317,42 @@ final class MenuBarController: NSObject, NSMenuDelegate {
             NSApp.activate()
             alert.runModal()
         }
+    }
+
+    // MARK: - Updates
+
+    /// The waiting update, if any, at the top of the menu.
+    private func updateStatusItem() -> NSMenuItem? {
+        let item: NSMenuItem
+        switch updates.status {
+        case .none:
+            return nil
+        case .available:
+            item = actionItem("Update Available...", #selector(checkForUpdates))
+            item.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: "Update available")
+            item.toolTip = "A new version of browserer is available. Click to see what's new and install it."
+        case .readyToInstall:
+            item = actionItem("Install Update and Relaunch", #selector(installDownloadedUpdate))
+            item.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: "Update ready")
+            item.toolTip = "The update is downloaded. It installs by itself once browserer is idle, or when it quits."
+        }
+        if let version = updates.status.version {
+            if #available(macOS 14.4, *) {
+                item.subtitle = "Version \(version)"
+            } else {
+                item.title += " (\(version))"
+            }
+        }
+        return item
+    }
+
+    @objc private func checkForUpdates() {
+        // Let the menu finish tracking before Sparkle shows its window.
+        DispatchQueue.main.async { [weak self] in self?.updates.checkForUpdates() }
+    }
+
+    @objc private func installDownloadedUpdate() {
+        DispatchQueue.main.async { [weak self] in self?.updates.installDownloadedUpdate() }
     }
 
     // MARK: - App

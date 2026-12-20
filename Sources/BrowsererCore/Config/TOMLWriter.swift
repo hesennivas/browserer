@@ -17,6 +17,10 @@ public enum TOMLWriter {
         # force_picker_modifier = "option"  # "option", "shift", "control", "command", "fn", or "none"
         # native_app_handoff = true         # hand off Zoom, Figma, Linear, Spotify and Slack links to native apps
 
+        # [updates]
+        # check_automatically = true        # look for a new version once a day
+        # install_automatically = false     # download updates and install them while browserer is idle
+
         # [hotkeys]
         # Single-key picker shortcuts keyed by target id (bundle id or bundle::profile).
         # "com.apple.Safari" = "s"
@@ -37,7 +41,7 @@ public enum TOMLWriter {
         """
     }
 
-    /// Serializes `config` in canonical order: `[general]`, `[hotkeys]`, `[targets]`, then `[[rules]]`.
+    /// Serializes `config` in canonical order: `[general]`, `[updates]`, `[hotkeys]`, `[targets]`, then `[[rules]]`.
     public static func write(_ config: AppConfig) -> String {
         var lines: [String] = []
         lines.append("# browserer configuration")
@@ -52,6 +56,12 @@ public enum TOMLWriter {
         lines.append("launch_at_login = \(config.general.launchAtLogin ? "true" : "false")")
         lines.append("force_picker_modifier = \(quoteString(config.general.forcePickerModifier?.rawValue ?? "none"))")
         lines.append("native_app_handoff = \(config.general.nativeAppHandoff ? "true" : "false")")
+
+        // [updates]
+        lines.append("")
+        lines.append("[updates]")
+        lines.append("check_automatically = \(config.updates.checkAutomatically ? "true" : "false")")
+        lines.append("install_automatically = \(config.updates.installAutomatically ? "true" : "false")")
 
         // [hotkeys]
         lines.append("")

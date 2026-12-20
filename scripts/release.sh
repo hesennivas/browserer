@@ -1,14 +1,19 @@
 #!/usr/bin/env bash
 # Build and package only. The workflow publishes the verified files separately.
+#
+# Besides the DMG and ZIP, this writes appcast.xml, the update feed: it names the ZIP, carries the
+# release notes, and Sparkle's EdDSA key signs both the ZIP and the feed. A dry run without
+# UPDATE_PRIVATE_KEY signs with a throwaway key and builds the app with its public half.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+repository="${GITHUB_REPOSITORY:-hesennivas/browserer}"
 
 case "${1:-}" in
     --dry-run) signed=false ;;
     --sign)
         signed=true
         for secret in DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD DEVELOPER_ID_IDENTITY \
-                      NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID; do
+                      NOTARY_KEY_P8_BASE64 NOTARY_KEY_ID NOTARY_ISSUER_ID UPDATE_PRIVATE_KEY; do
             if [[ -z "${!secret:-}" ]]; then
                 echo "::error::Missing required release secret $secret" >&2
                 exit 1
@@ -18,6 +23,11 @@ case "${1:-}" in
             echo "::error::DEVELOPER_ID_IDENTITY must be a Developer ID Application identity" >&2
             exit 1
         fi
+        if [[ -n "${UPDATE_PUBLIC_KEY:-}${UPDATE_FEED_URL:-}" ]]; then
+            echo "::error::Releases use the update key and feed in Config/Info.plist, not overrides" >&2
+            exit 1
+        fi
+        export REQUIRE_UPDATE_KEY=1
         ;;
     *) echo "Usage: $0 --dry-run | --sign" >&2; exit 1 ;;
 esac
@@ -51,6 +61,17 @@ cleanup() {
     rm -rf "$work"
 }
 trap cleanup EXIT
+
+# The update key arrives as base64 text; it only ever goes to Sparkle's tools on standard input.
+if [[ -z "${UPDATE_PRIVATE_KEY:-}" ]]; then
+    keys="$(swift scripts/ephemeral-update-key.swift)"
+    UPDATE_PRIVATE_KEY="$(sed -n 1p <<< "$keys")"
+    UPDATE_PUBLIC_KEY="$(sed -n 2p <<< "$keys")"
+    export UPDATE_PUBLIC_KEY
+    unset keys
+    echo "Dry run: signing the update with a throwaway key"
+fi
+sparkle_bin=.build/artifacts/sparkle/Sparkle/bin
 
 export SIGN_IDENTITY=-
 if "$signed"; then
@@ -142,6 +163,37 @@ else
 fi
 codesign --verify --strict "$dmg"
 (cd "$out" && shasum -a 256 "$name.dmg" "$name.zip" "$name-dSYMs.zip" > SHA256SUMS)
+
+# The update feed. Release notes are the commit subjects since the previous release tag.
+feed="$work/feed"
+mkdir "$feed"
+cp "$out/$name.zip" "$feed/"
+previous="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD 2>/dev/null || true)"
+git log --no-merges --format='- %s' ${previous:+"$previous..HEAD"} -n 40 > "$feed/$name.md" 2>/dev/null || true
+if [[ ! -s "$feed/$name.md" ]]; then
+    echo "- Bug fixes and improvements" > "$feed/$name.md"
+fi
+appcast_log="$(printf '%s' "$UPDATE_PRIVATE_KEY" | "$sparkle_bin/generate_appcast" --ed-key-file - \
+    --download-url-prefix "https://github.com/$repository/releases/download/v$version/" \
+    --full-release-notes-url "https://github.com/$repository/releases/tag/v$version" \
+    --link "https://github.com/$repository" --embed-release-notes "$feed" 2>&1)"
+echo "$appcast_log"
+# generate_appcast only warns when the key does not match the app's SUPublicEDKey.
+if grep -qi 'does not match' <<< "$appcast_log"; then
+    echo "::error::The update signing key does not match SUPublicEDKey in the app" >&2
+    exit 1
+fi
+printf '%s' "$UPDATE_PRIVATE_KEY" | "$sparkle_bin/sign_update" --verify "$feed/appcast.xml" --ed-key-file -
+unset UPDATE_PRIVATE_KEY
+for expected in "<sparkle:version>${version##*-}</sparkle:version>" \
+                "<sparkle:bundleIdentifier>com.hesennivas.browserer</sparkle:bundleIdentifier>" \
+                "url=\"https://github.com/$repository/releases/download/v$version/$name.zip\""; do
+    if ! grep -qF "$expected" "$feed/appcast.xml"; then
+        echo "::error::appcast.xml is missing $expected" >&2
+        exit 1
+    fi
+done
+cp "$feed/appcast.xml" "$out/appcast.xml"
 scripts/render-cask.sh "$dmg" > "$out/browserer.rb"
 ruby -c "$out/browserer.rb"
 echo "Packaged $out"

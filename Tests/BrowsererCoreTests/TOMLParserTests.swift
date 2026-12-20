@@ -325,6 +325,7 @@ struct TOMLParserTests {
         config.general.launchAtLogin = true
         config.general.forcePickerModifier = .function
         config.general.nativeAppHandoff = false
+        config.updates = UpdateSettings(checkAutomatically: false, installAutomatically: true)
         config.hotkeys = [
             "com.google.Chrome::Profile 1": "w",
             "com.apple.Safari": "s",
@@ -350,12 +351,13 @@ struct TOMLParserTests {
         #expect(written.contains(#""com.apple.Safari" = "s""#))
         #expect(written.contains(#"plain_key = "p""#))
 
-        // Verify section ordering: [general], [hotkeys], [targets], [[rules]].
+        // Verify section ordering: [general], [updates], [hotkeys], [targets], [[rules]].
         let genIdx = try #require(written.range(of: "[general]")?.lowerBound)
+        let updIdx = try #require(written.range(of: "[updates]")?.lowerBound)
         let hotIdx = try #require(written.range(of: "[hotkeys]")?.lowerBound)
         let tgtIdx = try #require(written.range(of: "[targets]")?.lowerBound)
         let rulIdx = try #require(written.range(of: "[[rules]]")?.lowerBound)
-        #expect(genIdx < hotIdx && hotIdx < tgtIdx && tgtIdx < rulIdx)
+        #expect(genIdx < updIdx && updIdx < hotIdx && hotIdx < tgtIdx && tgtIdx < rulIdx)
 
         let decoded = try TOMLDecoder().decode(AppConfig.self, from: written)
         #expect(decoded == config)
@@ -369,7 +371,8 @@ struct TOMLParserTests {
         for key in [
             "picker_position", "show_menu_bar_icon", "strip_tracking_params",
             "unshorten_links", "launch_at_login", "force_picker_modifier",
-            "native_app_handoff", "order", "hidden", "app_folders", "browser_profiles",
+            "native_app_handoff", "check_automatically", "install_automatically",
+            "order", "hidden", "app_folders", "browser_profiles",
         ] {
             #expect(template.contains(key))
         }

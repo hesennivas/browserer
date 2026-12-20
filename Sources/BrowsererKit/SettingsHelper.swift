@@ -19,4 +19,12 @@ public enum SettingsHelper {
             .appendingPathComponent("Contents/Helpers", isDirectory: true)
             .appendingPathComponent("Browserer Settings.app", isDirectory: true)
     }
+
+    /// The app that contains `helperBundleURL` (`Browserer.app` for `.../Contents/Helpers/Browserer Settings.app`).
+    public static func mainBundleURL(containing helperBundleURL: URL) -> URL {
+        helperBundleURL
+            .deletingLastPathComponent() // Helpers
+            .deletingLastPathComponent() // Contents
+            .deletingLastPathComponent()
+    }
 }
