@@ -11,6 +11,37 @@ struct ProfileParserTests {
         return dir
     }
 
+    // MARK: - Access
+
+    @Test func missingProfileFilesMeanNoProfiles() throws {
+        let dir = try makeTempDir()
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        #expect(try ChromiumProfileParser.parse(in: dir).isEmpty)
+        #expect(try FirefoxProfileParser.parse(in: dir).isEmpty)
+    }
+
+    @Test func refusedReadsReportBlockedAccess() throws {
+        let dir = try makeTempDir()
+        let fm = FileManager.default
+        let localState = dir.appendingPathComponent("Local State")
+        let profilesINI = dir.appendingPathComponent("profiles.ini")
+        try Data("{}".utf8).write(to: localState)
+        try Data("[General]".utf8).write(to: profilesINI)
+        for url in [localState, profilesINI] {
+            try fm.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
+        }
+        defer {
+            for url in [localState, profilesINI] {
+                try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+            }
+            try? fm.removeItem(at: dir)
+        }
+
+        #expect(throws: ProfileAccessBlocked.self) { try ChromiumProfileParser.parse(in: dir) }
+        #expect(throws: ProfileAccessBlocked.self) { try FirefoxProfileParser.parse(in: dir) }
+    }
+
     // MARK: - Chromium
 
     @Test func chromiumParsesInfoCacheRespectingProfilesOrderAndSkipsEphemeral() throws {
@@ -69,7 +100,7 @@ struct ProfileParserTests {
         """
         try localState.write(to: dir.appendingPathComponent("Local State"), atomically: true, encoding: .utf8)
 
-        let profiles = ChromiumProfileParser.parse(in: dir)
+        let profiles = try ChromiumProfileParser.parse(in: dir)
         #expect(profiles.map(\.profile) == [
             BrowserProfile(id: "Profile 1", name: "Work"),
             BrowserProfile(id: "Default", name: "Personal"),
@@ -172,7 +203,7 @@ struct ProfileParserTests {
 
         try ini.write(to: dir.appendingPathComponent("profiles.ini"), atomically: true, encoding: .utf8)
 
-        let profiles = FirefoxProfileParser.parse(in: dir)
+        let profiles = try FirefoxProfileParser.parse(in: dir)
         // Work is listed in [Install*].Default so it comes first, then alphabetical.
         #expect(profiles.map(\.profile) == [
             BrowserProfile(id: "Work", name: "Work"),

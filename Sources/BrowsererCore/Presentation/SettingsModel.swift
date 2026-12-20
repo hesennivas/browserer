@@ -37,6 +37,8 @@ public final class SettingsModel {
     public private(set) var writeError: String?
     /// Every known target, hidden ones included, in the configured order.
     public private(set) var targets: [BrowserTarget] = []
+    /// Browsers whose profiles macOS refused to read, by name: they need access in Files & Folders.
+    public private(set) var blockedProfileApps: [String] = []
 
     @ObservationIgnored public let fileURL: URL
     @ObservationIgnored private let store: any ConfigProviding
@@ -70,6 +72,10 @@ public final class SettingsModel {
 
     public func targetsDidChange() {
         refreshTargets()
+    }
+
+    public func profileAccessDidChange(blockedApps: [String]) {
+        if blockedApps != blockedProfileApps { blockedProfileApps = blockedApps }
     }
 
     private func refreshTargets() {

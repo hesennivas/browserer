@@ -77,10 +77,16 @@ struct Wave2ConfigTests {
     }
 
     @Test func targetsTable() throws {
-        let config = try decode(#"{"targets":{"order":["com.apple.Safari","com.google.Chrome::Profile 1"],"hidden":["com.microsoft.edgemac"],"app_folders":["~/Apps"]}}"#)
+        let config = try decode(#"{"targets":{"order":["com.apple.Safari","com.google.Chrome::Profile 1"],"hidden":["com.microsoft.edgemac"],"app_folders":["~/Apps"],"browser_profiles":true}}"#)
         #expect(config.targets.order == ["com.apple.Safari", "com.google.Chrome::Profile 1"])
         #expect(config.targets.hidden == ["com.microsoft.edgemac"])
         #expect(config.targets.appFolders == ["~/Apps"])
+        #expect(config.targets.browserProfiles)
+    }
+
+    @Test func browserProfilesAreOffByDefault() throws {
+        #expect(!AppConfig().targets.browserProfiles)
+        #expect(try !decode(#"{"targets":{"order":[]}}"#).targets.browserProfiles)
     }
 
     @Test func hotkeyMapSkipsInvalidEntries() throws {

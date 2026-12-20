@@ -26,6 +26,7 @@ public enum TOMLWriter {
         # order = []                        # preferred target order in the picker
         # hidden = []                       # targets hidden from the picker (rules may still route to them)
         # app_folders = []                  # extra folders scanned for apps (~ is expanded)
+        # browser_profiles = false          # list each Chrome/Firefox profile (allow in Files & Folders)
 
         # [[rules]]
         # name = "Example -> Safari"
@@ -67,6 +68,7 @@ public enum TOMLWriter {
         lines.append("order = \(formatStringArray(config.targets.order.map(\.rawValue)))")
         lines.append("hidden = \(formatStringArray(config.targets.hidden.map(\.rawValue)))")
         lines.append("app_folders = \(formatStringArray(config.targets.appFolders))")
+        lines.append("browser_profiles = \(config.targets.browserProfiles ? "true" : "false")")
 
         // [[rules]]
         for rule in config.rules {

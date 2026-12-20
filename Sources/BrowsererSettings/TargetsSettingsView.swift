@@ -8,8 +8,11 @@ struct TargetsSettingsView: View {
     let services: SettingsServices
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ConfigStatusBanner()
+        VStack(alignment: .leading, spacing: 16) {
+            // Only while there is something to report: an empty banner still adds stack spacing.
+            if model.loadError != nil || model.writeError != nil {
+                ConfigStatusBanner()
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Browsers and Apps").font(.headline)
@@ -21,9 +24,12 @@ struct TargetsSettingsView: View {
 
             targetList
 
+            BrowserProfilesSection()
+
             AppFoldersSection()
         }
         .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
     private var targetList: some View {
@@ -51,7 +57,7 @@ struct TargetsSettingsView: View {
                 Text("No browsers found").foregroundStyle(.secondary)
             }
         }
-        .frame(minHeight: 260)
+        .frame(minHeight: 160, maxHeight: .infinity)
         .accessibilityLabel("Picker targets")
     }
 }
@@ -156,6 +162,50 @@ private struct HotkeyField: View {
                 return
             }
             isInvalid = !model.setHotkey(newValue, for: target.id)
+        }
+    }
+}
+
+/// The opt-in for per-profile targets, and what to do when macOS blocks reading them.
+private struct BrowserProfilesSection: View {
+    @Environment(SettingsModel.self) private var model
+
+    /// Privacy & Security > Files & Folders, where macOS lists access to other apps' data.
+    private static let filesAndFoldersURL = URL(
+        string: "x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders"
+    )!
+
+    var body: some View {
+        let blocked = model.config.targets.browserProfiles ? model.blockedProfileApps : []
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .center, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Browser Profiles").font(.headline)
+                    Text("List every Chrome, Edge, Brave or Firefox profile on its own. Needs macOS permission.")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                Toggle("Browser Profiles", isOn: model.binding(\.targets.browserProfiles))
+                    .toggleStyle(.switch)
+                    .labelsHidden()
+            }
+            if !blocked.isEmpty {
+                HStack(alignment: .center, spacing: 12) {
+                    Label {
+                        Text("macOS is blocking \(blocked.formatted(.list(type: .and))). In Files & Folders, expand browserer and turn \(blocked.count == 1 ? "it" : "them") on.")
+                            .fixedSize(horizontal: false, vertical: true)
+                    } icon: {
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                    }
+                    .font(.callout)
+                    Spacer(minLength: 0)
+                    Button("Open Files & Folders") {
+                        NSWorkspace.shared.open(Self.filesAndFoldersURL)
+                    }
+                }
+            }
         }
     }
 }

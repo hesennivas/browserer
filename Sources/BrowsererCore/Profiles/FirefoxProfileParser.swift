@@ -39,10 +39,13 @@ public enum FirefoxProfileParser {
         }
     }
 
-    /// Reads and parses `profiles.ini` inside `dataDirectory`.
-    public static func parse(in dataDirectory: URL) -> [DiscoveredProfile] {
+    /// Reads and parses `profiles.ini` inside `dataDirectory`: no profiles when the file is missing
+    /// or unreadable, `ProfileAccessBlocked` when macOS refused the read.
+    public static func parse(in dataDirectory: URL) throws(ProfileAccessBlocked) -> [DiscoveredProfile] {
         let iniURL = dataDirectory.appendingPathComponent("profiles.ini", isDirectory: false)
-        guard let content = try? String(contentsOf: iniURL, encoding: .utf8) else { return [] }
+        guard let data = try ProfileFileReader.read(iniURL),
+              let content = String(data: data, encoding: .utf8)
+        else { return [] }
         return parse(iniContent: content, dataDirectory: dataDirectory, verifyDirectoriesExist: true)
     }
 

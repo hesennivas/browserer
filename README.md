@@ -22,7 +22,7 @@ Open browserer. In **System Settings > Desktop & Dock > Default web browser**, s
 
 ## Features
 
-- **Browsers and profiles.** browserer finds installed browsers and reads profiles from supported Chromium-family and Firefox-family browsers. A browser with two or more discovered profiles gets a picker row per profile. With zero or one, it gets a single browser row.
+- **Browsers and profiles.** browserer finds installed browsers and lists each one once. Turn on **Browser Profiles** in Settings > Browsers (`targets.browser_profiles`) to read profiles from supported Chromium-family and Firefox-family browsers. A browser with two or more discovered profiles then gets a picker row per profile. With zero or one, it gets a single browser row. Reading profiles means reading other browsers' data, which macOS blocks until you allow it: in **System Settings > Privacy & Security > Files & Folders**, expand browserer and turn on each browser. Settings > Browsers names any browser macOS is still blocking. Rules that name a profile open it whether or not this is on.
 - **Keyboard picker.** Open a target with its hotkey, move through the list with the arrow keys, or type to fuzzy-filter by target name. See [Keyboard shortcuts](#keyboard-shortcuts).
 - **Burst queue.** When several links need the picker, the `+N` badge counts the links waiting behind the current one. browserer prompts in arrival order. Switching away or clicking outside during a burst pauses it and keeps all remaining links. Choose **Resume Pending Links** in the menu bar or open another link that needs the picker to resume. The queue holds up to 50 waiting links and drops the oldest waiting link on overflow. Duplicate URLs received less than a second apart are suppressed.
 - **Recent Links.** Reopen a link in its previous target from the menu bar. The menu holds up to 20 entries for the current session. Choose **Clear** to empty it.
@@ -66,6 +66,7 @@ browserer creates a commented template at `~/.config/browserer/config.toml` on f
 | `targets.order` | `[]` | List target IDs to show first, in the given order. Other targets follow in their default order. |
 | `targets.hidden` | `[]` | Hide these target IDs from the picker. Rules can still open them. |
 | `targets.app_folders` | `[]` | Scan additional folders for apps. A leading `~/` expands to your home folder. |
+| `targets.browser_profiles` | `false` | List each profile of supported Chromium-family and Firefox-family browsers as its own target. Allow browserer for each browser in Files & Folders. |
 | `rules` | `[]` | User routing rules. Add one `[[rules]]` block per rule. |
 
 A target ID is a bundle ID such as `com.apple.Safari` or a bundle ID with a profile such as `com.google.Chrome::Profile 1`. Chromium profile IDs are directory names. Firefox profile IDs are profile names. For example, add this override under `[hotkeys]`.
@@ -135,7 +136,7 @@ When expansion finishes in time, the picker updates the URL it will open or copy
 
 browserer sends no telemetry. [Short-link expansion](#short-link-expansion) is its only network activity. Disable it in Settings or set `unshorten_links = false` under `[general]`.
 
-browserer keeps settings and rules in the local TOML file, including hosts saved with ⌘⏎. The Settings helper remembers its last tab in macOS app preferences. macOS manages the default browser and login item registrations. browserer reads local browser profile metadata for discovery and keeps the queue and Recent Links in memory. Links opened with the private-window modifier are excluded from Recent Links. The macOS clipboard receives the current URL when you use ⌘C, and macOS diagnostic logs may include error details or the host of a rule that failed to save.
+browserer keeps settings and rules in the local TOML file, including hosts saved with ⌘⏎. The Settings helper remembers its last tab in macOS app preferences. macOS manages the default browser and login item registrations. When `targets.browser_profiles` is on, browserer reads local browser profile metadata for discovery. browserer keeps the queue and Recent Links in memory. Links opened with the private-window modifier are excluded from Recent Links. The macOS clipboard receives the current URL when you use ⌘C, and macOS diagnostic logs may include error details or the host of a rule that failed to save.
 
 ## Build from source
 

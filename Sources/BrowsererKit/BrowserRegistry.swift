@@ -4,44 +4,26 @@ import CoreServices
 import ImageIO
 import os
 
+/// Per-profile targets for one browser, with the avatar pictures found on disk.
+struct ProfileExpansion: Sendable {
+    var targets: [BrowserTarget] = []
+    var avatarURLs: [TargetID: URL] = [:]
+}
+
 /// Extension point for expanding a discovered browser app into per-profile targets.
 protocol ProfileExpanding: Sendable {
-    func expand(_ browser: BrowserTarget) -> [BrowserTarget]
+    /// One target per profile, or none for a browser this expander does not handle or one with
+    /// fewer than two profiles. Throws when macOS refused to read the browser's profile list.
+    func expand(_ browser: BrowserTarget) throws(ProfileAccessBlocked) -> ProfileExpansion
 }
 
-/// Optional extension for expanders that also locate profile avatar images on disk.
-private protocol ProfileAvatarExpanding: ProfileExpanding {
-    func expandWithAvatars(_ browser: BrowserTarget) -> (targets: [BrowserTarget], avatarURLs: [TargetID: URL])
-}
-
-/// Expands Chromium-family browsers with 2+ profiles into per-profile targets and avatar URLs.
-struct ChromiumProfileExpander: ProfileAvatarExpanding {
-    let applicationSupportURL: URL
-
-    init(applicationSupportURL: URL = ChromiumProfileParser.defaultApplicationSupportURL()) {
-        self.applicationSupportURL = applicationSupportURL
-    }
-
-    func expand(_ browser: BrowserTarget) -> [BrowserTarget] {
-        expandWithAvatars(browser).targets
-    }
-
-    func expandWithAvatars(_ browser: BrowserTarget) -> (targets: [BrowserTarget], avatarURLs: [TargetID: URL]) {
-        guard let dataDir = ChromiumProfileParser.dataDirectory(
-            forBundleID: browser.bundleID,
-            applicationSupportURL: applicationSupportURL
-        ) else {
-            return ([], [:])
-        }
-
-        let discovered = ChromiumProfileParser.parse(in: dataDir)
-        // A browser with 0 or 1 profile stays a single plain target.
-        guard discovered.count >= 2 else { return ([], [:]) }
-
-        var targets: [BrowserTarget] = []
-        targets.reserveCapacity(discovered.count)
-        var avatars: [TargetID: URL] = [:]
-
+extension ProfileExpanding {
+    /// Turns two or more discovered profiles into targets; a browser with 0 or 1 profile stays a
+    /// single plain target.
+    fileprivate func expansion(of browser: BrowserTarget, into discovered: [DiscoveredProfile]) -> ProfileExpansion {
+        guard discovered.count >= 2 else { return ProfileExpansion() }
+        var expansion = ProfileExpansion()
+        expansion.targets.reserveCapacity(discovered.count)
         for item in discovered {
             let target = BrowserTarget(
                 bundleID: browser.bundleID,
@@ -50,12 +32,31 @@ struct ChromiumProfileExpander: ProfileAvatarExpanding {
                 profile: item.profile,
                 kind: .browser
             )
-            targets.append(target)
+            expansion.targets.append(target)
             if let avatarURL = item.avatarURL {
-                avatars[target.id] = avatarURL
+                expansion.avatarURLs[target.id] = avatarURL
             }
         }
-        return (targets, avatars)
+        return expansion
+    }
+}
+
+/// Expands Chromium-family browsers with 2+ profiles into per-profile targets and avatar URLs.
+struct ChromiumProfileExpander: ProfileExpanding {
+    let applicationSupportURL: URL
+
+    init(applicationSupportURL: URL = ChromiumProfileParser.defaultApplicationSupportURL()) {
+        self.applicationSupportURL = applicationSupportURL
+    }
+
+    func expand(_ browser: BrowserTarget) throws(ProfileAccessBlocked) -> ProfileExpansion {
+        guard let dataDir = ChromiumProfileParser.dataDirectory(
+            forBundleID: browser.bundleID,
+            applicationSupportURL: applicationSupportURL
+        ) else {
+            return ProfileExpansion()
+        }
+        return expansion(of: browser, into: try ChromiumProfileParser.parse(in: dataDir))
     }
 }
 
@@ -67,27 +68,14 @@ struct FirefoxProfileExpander: ProfileExpanding {
         self.applicationSupportURL = applicationSupportURL
     }
 
-    func expand(_ browser: BrowserTarget) -> [BrowserTarget] {
+    func expand(_ browser: BrowserTarget) throws(ProfileAccessBlocked) -> ProfileExpansion {
         guard let dataDir = FirefoxProfileParser.dataDirectory(
             forBundleID: browser.bundleID,
             applicationSupportURL: applicationSupportURL
         ) else {
-            return []
+            return ProfileExpansion()
         }
-
-        let discovered = FirefoxProfileParser.parse(in: dataDir)
-        // A browser with 0 or 1 profile stays a single plain target.
-        guard discovered.count >= 2 else { return [] }
-
-        return discovered.map { item in
-            BrowserTarget(
-                bundleID: browser.bundleID,
-                appName: browser.appName,
-                appURL: browser.appURL,
-                profile: item.profile,
-                kind: .browser
-            )
-        }
+        return expansion(of: browser, into: try FirefoxProfileParser.parse(in: dataDir))
     }
 }
 
@@ -101,12 +89,20 @@ public protocol BrowserIconProviding: AnyObject {
 }
 
 /// Discovers installed browsers and native hand-off/rule apps off the main actor, expands browser
-/// profiles, pre-renders 32x32 @2x icons and profile avatars, watches application and profile
-/// directories with debounced FSEvents, and publishes in-memory target lists.
+/// profiles when `[targets] browser_profiles` is on, pre-renders 32x32 @2x icons and profile
+/// avatars, watches application and profile directories with debounced FSEvents, and publishes
+/// in-memory target lists.
+///
+/// Profile data lives in other browsers' Application Support folders, which macOS blocks until the
+/// user allows Browserer in Files & Folders. With profiles off the registry never reads or watches it.
+/// With profiles on, `blockedProfileApps` names the browsers macOS refused, and the registry scans
+/// again whenever the user leaves System Settings, so granting access shows the profiles.
 @MainActor
 public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     public private(set) var targets: [BrowserTarget] = []
     public private(set) var allTargets: [BrowserTarget] = []
+    /// Names of the browsers whose profiles macOS refused to read, sorted. Empty with profiles off.
+    public private(set) var blockedProfileApps: [String] = []
     private var changeObservers: [@MainActor () -> Void] = []
 
     /// Optional additional folders to scan and watch for `.app` bundles.
@@ -133,6 +129,9 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
     private var scanGeneration: UInt64 = 0
     private var appWatcher: DirectoryWatcher?
     private var profileWatcher: DirectoryWatcher?
+    private var systemSettingsObserver: (any NSObjectProtocol)?
+
+    private nonisolated static let systemSettingsBundleID = "com.apple.systempreferences"
 
     public convenience init() {
         self.init(profileExpanders: [ChromiumProfileExpander(), FirefoxProfileExpander()])
@@ -163,6 +162,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         isStarted = true
         scheduleScan()
         restartWatchers()
+        observeSystemSettings()
     }
 
     public func stop() {
@@ -170,6 +170,10 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         appWatcher = nil
         profileWatcher?.stop()
         profileWatcher = nil
+        if let systemSettingsObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(systemSettingsObserver)
+            self.systemSettingsObserver = nil
+        }
         isStarted = false
     }
 
@@ -181,6 +185,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         }
 
         let foldersChanged = settings.appFolders != targetSettings.appFolders
+        let profilesChanged = settings.browserProfiles != targetSettings.browserProfiles
         let extraBundlesChanged = extraBundleIDs != self.extraBundleIDs
 
         targetSettings = settings
@@ -194,7 +199,10 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
             if foldersChanged {
                 restartAppWatcher()
             }
-            if foldersChanged || extraBundlesChanged {
+            if profilesChanged {
+                restartProfileWatcher()
+            }
+            if foldersChanged || profilesChanged || extraBundlesChanged {
                 scheduleScan()
             }
         }
@@ -233,6 +241,23 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         }
     }
 
+    /// Access granted in Files & Folders reaches a running app only through a new read: scan
+    /// again when the user leaves System Settings while some browser is blocked.
+    private func observeSystemSettings() {
+        systemSettingsObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didDeactivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            guard app?.bundleIdentifier == Self.systemSettingsBundleID else { return }
+            MainActor.assumeIsolated {
+                guard let self, !self.blockedProfileApps.isEmpty else { return }
+                self.scheduleScan()
+            }
+        }
+    }
+
     private func restartWatchers() {
         restartAppWatcher()
         restartProfileWatcher()
@@ -259,6 +284,8 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
 
     private func restartProfileWatcher() {
         profileWatcher?.stop()
+        profileWatcher = nil
+        guard targetSettings.browserProfiles else { return }
 
         let profileDirs = ChromiumProfileParser.allDataDirectories() + FirefoxProfileParser.allDataDirectories()
         let watchedFilenames: Set<String> = [
@@ -288,7 +315,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         scanGeneration &+= 1
         let generation = scanGeneration
         let extraFolders = effectiveExtraFolders
-        let expanders = profileExpanders
+        let expanders = targetSettings.browserProfiles ? profileExpanders : []
         let extraBundles = extraBundleIDs
         let ownBundleID = Bundle.main.bundleIdentifier
         let ownBundleURL = Bundle.main.bundleURL.standardizedFileURL
@@ -329,9 +356,12 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         rawBrowsers = result.browsers
         rawNativeApps = result.nativeApps
 
+        let blockedChanged = result.blockedProfileApps != blockedProfileApps
+        blockedProfileApps = result.blockedProfileApps
+
         let isInitial = !hasCompletedInitialScan
         hasCompletedInitialScan = true
-        republishOrganizedTargets(forceNotify: isInitial)
+        republishOrganizedTargets(forceNotify: isInitial || blockedChanged)
     }
 
     // MARK: - Background Discovery
@@ -341,6 +371,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         let nativeApps: [BrowserTarget]
         let icons: [String: CGImage]
         let avatars: [TargetID: CGImage]
+        let blockedProfileApps: [String]
     }
 
     private struct DiscoveredApp {
@@ -411,6 +442,7 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
         var icons: [String: CGImage] = [:]
         icons.reserveCapacity(bestByBundleID.count)
         var avatars: [TargetID: CGImage] = [:]
+        var blockedProfileApps: Set<String> = []
 
         for app in bestByBundleID.values {
             let base = BrowserTarget(
@@ -423,21 +455,16 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
 
             var expanded: [BrowserTarget] = []
             for expander in expanders {
-                if let avatarExpander = expander as? any ProfileAvatarExpanding {
-                    let result = avatarExpander.expandWithAvatars(base)
-                    if !result.targets.isEmpty {
-                        expanded.append(contentsOf: result.targets)
-                        for (targetID, avatarURL) in result.avatarURLs {
-                            if let rendered = renderAvatar(at: avatarURL) {
-                                avatars[targetID] = rendered
-                            }
+                do {
+                    let expansion = try expander.expand(base)
+                    expanded.append(contentsOf: expansion.targets)
+                    for (targetID, avatarURL) in expansion.avatarURLs {
+                        if let rendered = renderAvatar(at: avatarURL) {
+                            avatars[targetID] = rendered
                         }
                     }
-                } else {
-                    let profiles = expander.expand(base)
-                    if !profiles.isEmpty {
-                        expanded.append(contentsOf: profiles)
-                    }
+                } catch {
+                    blockedProfileApps.insert(app.appName)
                 }
             }
 
@@ -502,7 +529,13 @@ public final class BrowserRegistry: BrowserProviding, BrowserIconProviding {
             return lhs.id < rhs.id
         }
 
-        return ScanResult(browsers: browsers, nativeApps: nativeApps, icons: icons, avatars: avatars)
+        return ScanResult(
+            browsers: browsers,
+            nativeApps: nativeApps,
+            icons: icons,
+            avatars: avatars,
+            blockedProfileApps: blockedProfileApps.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        )
     }
 
     private nonisolated static func listAppBundles(in folder: URL) -> [URL] {

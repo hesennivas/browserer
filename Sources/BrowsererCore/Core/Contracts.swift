@@ -42,9 +42,9 @@ public protocol BrowserProviding: AnyObject {
     func addChangeObserver(_ observer: @escaping @MainActor () -> Void)
     /// Performs the initial scan and starts watching for installs, removals and profile changes.
     func start()
-    /// Applies the `[targets]` table (order, hidden, extra app folders). `extraBundleIDs` are apps
-    /// that rules target by bundle id: they are looked up and kept in `allTargets` (never in
-    /// `targets` unless they are browsers). Cheap when unchanged.
+    /// Applies the `[targets]` table (order, hidden, extra app folders, browser profiles).
+    /// `extraBundleIDs` are apps that rules target by bundle id: they are looked up and kept in
+    /// `allTargets` (never in `targets` unless they are browsers). Cheap when unchanged.
     func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>)
 }
 
