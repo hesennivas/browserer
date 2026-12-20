@@ -5,9 +5,32 @@ import SwiftUI
 
 struct GeneralSettingsView: View {
     @Environment(SettingsModel.self) private var model
+    @Environment(\.colorScheme) private var colorScheme
     @State private var fileMessage: String?
 
     var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                if let wordmark = NSImage(named: "Wordmark") {
+                    Image(nsImage: wordmark)
+                        .renderingMode(.template)
+                        .foregroundStyle(colorScheme == .dark ? Color.white : Color.black)
+                        .accessibilityLabel("browserer")
+                } else {
+                    // A bare SwiftPM executable has no bundled artwork.
+                    Text("browserer").font(.system(size: 22, weight: .semibold, design: .monospaced))
+                }
+                Spacer()
+                Button("About browserer") { AboutPanel.show() }
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 20)
+
+            preferences
+        }
+    }
+
+    private var preferences: some View {
         Form {
             if model.loadError != nil || model.writeError != nil {
                 Section {
@@ -50,11 +73,11 @@ struct GeneralSettingsView: View {
             Section("App") {
                 Toggle(isOn: model.binding(\.general.showMenuBarIcon)) {
                     Text("Show menu bar icon")
-                    Text("When hidden, open Browserer again from Finder or Spotlight to reach its menu.")
+                    Text("When hidden, open browserer again from Finder or Spotlight to reach its menu.")
                 }
                 Toggle(isOn: model.binding(\.general.launchAtLogin)) {
                     Text("Open at login")
-                    Text("Browserer adds itself to Login Items. If macOS asks you to allow it, choose Allow Browserer to Open at Login in the Browserer menu.")
+                    Text("browserer adds itself to Login Items. If macOS asks you to allow it, choose Allow browserer to Open at Login in the browserer menu.")
                 }
             }
 

@@ -3,7 +3,7 @@ cask "browserer" do
   sha256 "@SHA256@"
 
   url "https://github.com/hesennivas/browserer/releases/download/v#{version}/Browserer-#{version}.dmg"
-  name "Browserer"
+  name "browserer"
   desc "Browser picker and link router"
   homepage "https://github.com/hesennivas/browserer"
 

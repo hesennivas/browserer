@@ -40,7 +40,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "Browserer $VERSION" --generate-notes \
+          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "browserer $VERSION" --generate-notes \
             "$ASSETS/Browserer-$VERSION.dmg" "$ASSETS/Browserer-$VERSION.zip" \
             "$ASSETS/Browserer-$VERSION-dSYMs.zip" "$ASSETS/SHA256SUMS"
       - name: Update the Homebrew tap

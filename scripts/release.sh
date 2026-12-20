@@ -24,7 +24,7 @@ esac
 
 version="$(scripts/version.sh)"
 export BUILD_NUMBER="${version##*-}"
-echo "Building Browserer $version"
+echo "Building browserer $version"
 app=build/Browserer.app
 out="build/release/$version"
 name="Browserer-$version"
@@ -81,9 +81,9 @@ ditto "$app" "$work/volume/Browserer.app"
 ln -s /Applications "$work/volume/Applications"
 dmg="$out/$name.dmg"
 if diskutil image create from --help >/dev/null 2>&1; then
-    diskutil image create from --volumeName Browserer --format UDZO "$work/volume" "$dmg"
+    diskutil image create from --volumeName browserer --format UDZO "$work/volume" "$dmg"
 else
-    hdiutil create -volname Browserer -srcfolder "$work/volume" -format UDZO -fs HFS+ "$dmg"
+    hdiutil create -volname browserer -srcfolder "$work/volume" -format UDZO -fs HFS+ "$dmg"
 fi
 if "$signed"; then
     codesign --sign "$SIGN_IDENTITY" --keychain "$SIGN_KEYCHAIN" --timestamp "$dmg"

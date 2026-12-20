@@ -5,7 +5,7 @@ public enum TOMLWriter {
     /// Commented default file written when `config.toml` does not exist yet.
     public static func defaultTemplate() -> String {
         """
-        # Browserer configuration
+        # browserer configuration
         # Changes are reloaded automatically when saved.
 
         # [general]
@@ -13,7 +13,7 @@ public enum TOMLWriter {
         # show_menu_bar_icon = true         # show the menu bar status item
         # strip_tracking_params = true      # strip utm_*, fbclid, gclid, etc. and unwrap redirects
         # unshorten_links = true            # expand short links in the picker without delaying it
-        # launch_at_login = false           # start Browserer automatically at login
+        # launch_at_login = false           # start browserer automatically at login
         # force_picker_modifier = "option"  # "option", "shift", "control", "command", "fn", or "none"
         # native_app_handoff = true         # hand off Zoom, Figma, Linear, Spotify and Slack links to native apps
 
@@ -39,7 +39,7 @@ public enum TOMLWriter {
     /// Serializes `config` in canonical order: `[general]`, `[hotkeys]`, `[targets]`, then `[[rules]]`.
     public static func write(_ config: AppConfig) -> String {
         var lines: [String] = []
-        lines.append("# Browserer configuration")
+        lines.append("# browserer configuration")
         lines.append("")
 
         // [general]

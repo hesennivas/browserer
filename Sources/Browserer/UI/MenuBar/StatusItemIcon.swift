@@ -1,6 +1,6 @@
 import AppKit
 
-/// The menu bar icon: a stem that forks into two arrows, as a template image.
+/// The menu bar icon: the Fira Code SemiBold lowercase b, as a template image.
 ///
 /// The image is rasterized once into 1x and 2x grayscale bitmaps instead of using an SF Symbol or
 /// a drawing handler, which AppKit renders through several color conversions whose lookup tables
@@ -17,7 +17,7 @@ enum StatusItemIcon {
             }
         }
         image.isTemplate = true
-        image.accessibilityDescription = "Browserer"
+        image.accessibilityDescription = "browserer"
         return image
     }
 
@@ -34,12 +34,9 @@ enum StatusItemIcon {
             bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
         ) else { return nil }
         context.scaleBy(x: scale, y: scale)
-        context.setLineWidth(1.6)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
-        context.setStrokeColor(gray: 0, alpha: 1)
+        context.setFillColor(gray: 0, alpha: 1)
         context.addPath(makePath())
-        context.strokePath()
+        context.fillPath()
         guard let cgImage = context.makeImage() else { return nil }
         let rep = NSBitmapImageRep(cgImage: cgImage)
         rep.size = pointSize
@@ -48,33 +45,34 @@ enum StatusItemIcon {
 
     private static func makePath() -> CGPath {
         let path = CGMutablePath()
-        let fork = CGPoint(x: 9, y: 8.5)
-        let leftTip = CGPoint(x: 3.8, y: 15)
-        let rightTip = CGPoint(x: 14.2, y: 15)
+        // The 14 pt glyph outline is centered in the 18 pt template. No font lookup at runtime.
+        path.move(to: CGPoint(x: 7.13, y: 10.82))
+        path.addQuadCurve(to: CGPoint(x: 8.27, y: 11.81), control: CGPoint(x: 7.61, y: 11.45))
+        path.addQuadCurve(to: CGPoint(x: 9.70, y: 12.17), control: CGPoint(x: 8.93, y: 12.17))
+        path.addQuadCurve(to: CGPoint(x: 12.42, y: 10.80), control: CGPoint(x: 11.58, y: 12.17))
+        path.addQuadCurve(to: CGPoint(x: 13.27, y: 7.11), control: CGPoint(x: 13.27, y: 9.42))
+        path.addQuadCurve(to: CGPoint(x: 12.83, y: 4.47), control: CGPoint(x: 13.27, y: 5.63))
+        path.addQuadCurve(to: CGPoint(x: 11.54, y: 2.66), control: CGPoint(x: 12.40, y: 3.32))
+        path.addQuadCurve(to: CGPoint(x: 9.43, y: 2.00), control: CGPoint(x: 10.68, y: 2.00))
+        path.addQuadCurve(to: CGPoint(x: 6.97, y: 3.19), control: CGPoint(x: 7.86, y: 2.00))
+        path.addLine(to: CGPoint(x: 6.86, y: 2.27))
+        path.addLine(to: CGPoint(x: 4.73, y: 2.27))
+        path.addLine(to: CGPoint(x: 4.73, y: 15.75))
+        path.addLine(to: CGPoint(x: 7.13, y: 16.00))
+        path.closeSubpath()
 
-        path.move(to: CGPoint(x: 9, y: 2.5))
-        path.addLine(to: fork)
-        path.move(to: fork)
-        path.addLine(to: leftTip)
-        path.move(to: fork)
-        path.addLine(to: rightTip)
-        addArrowHead(to: path, tip: leftTip, from: fork)
-        addArrowHead(to: path, tip: rightTip, from: fork)
+        path.move(to: CGPoint(x: 8.81, y: 3.79))
+        path.addQuadCurve(to: CGPoint(x: 10.25, y: 4.57), control: CGPoint(x: 9.73, y: 3.79))
+        path.addQuadCurve(to: CGPoint(x: 10.77, y: 7.08), control: CGPoint(x: 10.77, y: 5.35))
+        path.addQuadCurve(to: CGPoint(x: 10.30, y: 9.64), control: CGPoint(x: 10.77, y: 8.91))
+        path.addQuadCurve(to: CGPoint(x: 9.00, y: 10.37), control: CGPoint(x: 9.82, y: 10.37))
+        path.addQuadCurve(to: CGPoint(x: 7.94, y: 10.01), control: CGPoint(x: 8.40, y: 10.37))
+        path.addQuadCurve(to: CGPoint(x: 7.13, y: 9.11), control: CGPoint(x: 7.48, y: 9.65))
+        path.addLine(to: CGPoint(x: 7.13, y: 4.80))
+        path.addQuadCurve(to: CGPoint(x: 7.86, y: 4.05), control: CGPoint(x: 7.44, y: 4.32))
+        path.addQuadCurve(to: CGPoint(x: 8.81, y: 3.79), control: CGPoint(x: 8.28, y: 3.79))
+        path.closeSubpath()
+
         return path
-    }
-
-    private static func addArrowHead(to path: CGMutablePath, tip: CGPoint, from origin: CGPoint) {
-        let dx = tip.x - origin.x
-        let dy = tip.y - origin.y
-        let length = (dx * dx + dy * dy).squareRoot()
-        guard length > 0 else { return }
-        let ux = dx / length
-        let uy = dy / length
-        let back: CGFloat = 3.6
-        let spread: CGFloat = 2.9
-        let base = CGPoint(x: tip.x - ux * back, y: tip.y - uy * back)
-        path.move(to: CGPoint(x: base.x - uy * spread, y: base.y + ux * spread))
-        path.addLine(to: tip)
-        path.addLine(to: CGPoint(x: base.x + uy * spread, y: base.y - ux * spread))
     }
 }

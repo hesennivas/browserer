@@ -1,4 +1,4 @@
-# Releasing Browserer
+# Releasing browserer
 
 ## Cut a release
 
@@ -26,7 +26,7 @@ In Keychain Access > My Certificates, expand the identity and check that the pri
 | `DEVELOPER_ID_P12_PASSWORD` | Password chosen during export |
 | `DEVELOPER_ID_IDENTITY` | Exact certificate common name, e.g. `Developer ID Application: Name (TEAMID)` |
 
-The signing step imports the identity into a temporary keychain and removes it on exit, including on failure. It signs the Settings helper first, then the outer app, with the hardened runtime and secure timestamps. The entitlements stay empty. Browserer receives open events and launches browsers through LaunchServices. It needs no automation, JIT or library validation exceptions.
+The signing step imports the identity into a temporary keychain and removes it on exit, including on failure. It signs the Settings helper first, then the outer app, with the hardened runtime and secure timestamps. The entitlements stay empty. browserer receives open events and launches browsers through LaunchServices. It needs no automation, JIT or library validation exceptions.
 
 ### Notarization
 
@@ -49,11 +49,11 @@ The workflow [notarizes and staples](https://developer.apple.com/documentation/s
 
 ### Homebrew
 
-Once `hesennivas/homebrew-tap` exists, create a [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) under Developer settings. Choose the tap owner, set an expiration, select **Only select repositories** and choose only `homebrew-tap`. Grant repository **Contents: Read and write**. Save it as `HOMEBREW_TAP_TOKEN` in Browserer. It needs to push to the tap's default branch.
+Once `hesennivas/homebrew-tap` exists, create a [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens#creating-a-fine-grained-personal-access-token) under Developer settings. Choose the tap owner, set an expiration, select **Only select repositories** and choose only `homebrew-tap`. Grant repository **Contents: Read and write**. Save it as `HOMEBREW_TAP_TOKEN` in browserer. It needs to push to the tap's default branch.
 
 Without this optional secret the workflow publishes the release and logs a notice. Public Homebrew installs require public access to the tap and release DMG. If a tap push fails after publication, download and verify the published DMG, run `scripts/render-cask.sh Browserer-<version>.dmg` from this repo and save its output to `Casks/browserer.rb` in the tap. Commit and push that file there. A new release run would create a different version.
 
-Browserer has no in-app updater. Use `brew upgrade --cask browserer` or download a newer GitHub release.
+browserer has no in-app updater. Use `brew upgrade --cask browserer` or download a newer GitHub release.
 
 ## Verify the published files
 
