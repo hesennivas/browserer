@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://browserer.hesennivas.com/sitemap.xml

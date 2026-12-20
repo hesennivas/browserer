@@ -44,9 +44,11 @@ jobs:
       - name: Tag the triggering commit and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+        # Browserer.dmg is the same disk image under a fixed name, for the site's latest/download link.
         run: |
+          cp "$ASSETS/Browserer-$VERSION.dmg" "$ASSETS/Browserer.dmg"
           gh release create "v$VERSION" --target "$GITHUB_SHA" --title "browserer $VERSION" --generate-notes \
-            "$ASSETS/Browserer-$VERSION.dmg" "$ASSETS/Browserer-$VERSION.zip" \
+            "$ASSETS/Browserer-$VERSION.dmg" "$ASSETS/Browserer.dmg" "$ASSETS/Browserer-$VERSION.zip" \
             "$ASSETS/Browserer-$VERSION-dSYMs.zip" "$ASSETS/SHA256SUMS" "$ASSETS/appcast.xml"
       - name: Update the Homebrew tap
         env:

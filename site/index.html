@@ -1,0 +1,180 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <style>
+    :root{color-scheme:dark;--paper:#101011;--ink:#fafafa;--soft:#b4b4ba;--rule:#39393c;background:var(--paper);color:var(--ink)}
+    :root[data-theme="light"]{color-scheme:light;--paper:#fcfcfc;--ink:#17171a;--soft:#61616b;--rule:#dedee2}
+  </style>
+  <script>
+    (() => {
+      const valid = value => value === 'dark' || value === 'light'
+      let theme = new URLSearchParams(location.search).get('theme')
+      if (!valid(theme)) try { theme = localStorage.getItem('browserer.theme') } catch {}
+      if (!valid(theme)) theme = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark'
+      const mac = /Macintosh/.test(navigator.userAgent)
+      document.documentElement.dataset.theme = theme
+      document.documentElement.dataset.platform = !mac ? 'other' : navigator.maxTouchPoints ? 'touch-mac' : 'mac'
+    })()
+  </script>
+  <title>browserer | choose where links open on mac</title>
+  <meta name="description" content="browserer is a browser picker for macos. choose a browser or profile for each link, route work links automatically and remove tracking tags.">
+  <meta name="robots" content="index,follow,max-image-preview:large">
+  <link rel="canonical" href="https://browserer.hesennivas.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="browserer">
+  <meta property="og:url" content="https://browserer.hesennivas.com/">
+  <meta property="og:title" content="browserer | choose where links open on mac">
+  <meta property="og:description" content="open work links in chrome and personal links in safari. choose each time or let browserer remember your preference.">
+  <meta property="og:image" content="https://browserer.hesennivas.com/assets/img/share.png">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="browserer lets you open a github link in safari, google chrome, firefox or helium.">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="browserer | choose where links open on mac">
+  <meta name="twitter:description" content="open work links in chrome and personal links in safari. choose each time or let browserer remember your preference.">
+  <meta name="twitter:image" content="https://browserer.hesennivas.com/assets/img/share.png">
+  <meta name="twitter:image:alt" content="browserer lets you open a github link in safari, google chrome, firefox or helium.">
+  <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "SoftwareApplication",
+      "name": "browserer",
+      "url": "https://browserer.hesennivas.com/",
+      "image": "https://browserer.hesennivas.com/assets/img/share.png",
+      "screenshot": "https://browserer.hesennivas.com/assets/img/dark/picker-safari.png",
+      "description": "A native macOS browser picker that routes links to browsers, profiles and apps.",
+      "applicationCategory": "UtilitiesApplication",
+      "operatingSystem": "macOS 14 or later",
+      "author": {"@type": "Person", "name": "Hesen Nivas", "url": "https://hesennivas.com/"},
+      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+    }
+  </script>
+  <link rel="icon" href="assets/img/icon.png">
+  <link rel="stylesheet" href="assets/css/main.css">
+  <script src="assets/js/main.js" defer></script>
+  <noscript><style>.description{grid-template-rows:1fr;opacity:1}.controls,.stage output,#copy,#theme{display:none}</style></noscript>
+</head>
+<body>
+  <main>
+    <div class="wrap">
+      <header>
+        <div class="brand"><img src="assets/img/icon.png" alt="">browserer</div>
+        <div class="actions">
+          <div id="theme" role="group" aria-label="appearance">
+            <button value="dark" aria-pressed="true">dark</button>
+            <button value="light" aria-pressed="false">light</button>
+          </div>
+          <a href="https://github.com/hesennivas/browserer">github ↗</a>
+        </div>
+      </header>
+
+      <section class="hero">
+        <div class="intro">
+          <h1>choose where each link opens.</h1>
+          <p>pick a browser or profile for each link on your mac, or save a rule to skip the picker next time.</p>
+          <div class="actions">
+            <a class="primary mac-only" href="https://github.com/hesennivas/browserer/releases/latest/download/Browserer.dmg">download for mac ↓</a>
+            <button class="primary other-only send">send to your mac</button>
+            <a href="#install">how to install</a>
+          </div>
+          <small class="mac-only">macos 14+ · apple silicon and intel</small>
+          <small class="touch-only">on an ipad? <button class="send inline">send this page to your mac</button></small>
+          <small class="other-only">browserer runs on macos 14+. send this page to your mac to download it.</small>
+        </div>
+        <div class="stage">
+          <div id="demo" role="group" aria-label="try the browser picker">
+            <img src="assets/img/dark/picker-safari.png" width="324" height="220" alt="pick a browser for github.com/hesennivas/browserer">
+            <div id="targets"></div>
+            <div id="destination" role="status"><img src="assets/img/icon.png" alt=""><strong></strong></div>
+          </div>
+          <output>choose a browser<span> or press s, g, f, h</span></output>
+        </div>
+      </section>
+
+      <section class="showcase" id="features">
+        <div>
+          <small>settings</small>
+          <h2>your browsers, your rules.</h2>
+          <div id="tabs">
+            <div class="tab-item">
+              <button class="tab" aria-controls="setting-0" data-screen="browsers">browsers<span aria-hidden="true"></span></button>
+              <div class="description" id="setting-0"><p>put your favorites first. show work and personal profiles separately and give each a shortcut.</p></div>
+            </div>
+            <div class="tab-item">
+              <button class="tab" aria-controls="setting-1" data-screen="general">general<span aria-hidden="true"></span></button>
+              <div class="description" id="setting-1"><p>strip tracking tags, expand short links and send supported links straight to installed apps.</p></div>
+            </div>
+            <div class="tab-item">
+              <button class="tab" aria-controls="setting-2" data-screen="rules">rules<span aria-hidden="true"></span></button>
+              <div class="description" id="setting-2"><p>match a domain, path or source app. hold option when clicking a link to bypass your rules.</p></div>
+            </div>
+          </div>
+        </div>
+        <div class="gallery">
+          <button class="screen" aria-label="enlarge settings screenshot"><img src="assets/img/dark/settings-browsers.png" width="660" height="680" alt="browserer settings, browsers"></button>
+          <div class="controls">
+            <button aria-label="previous screenshot">←</button>
+            <span aria-live="polite"></span>
+            <button aria-label="next screenshot">→</button>
+          </div>
+        </div>
+      </section>
+
+      <section aria-labelledby="examples-heading">
+        <small>examples</small>
+        <h2 id="examples-heading">see where a link goes.</h2>
+        <noscript><p>open google docs in your work profile, join zoom meetings in the app, and check the destination of short links before opening them.</p></noscript>
+        <div class="routes">
+          <div id="examples" role="group" aria-label="choose an example"></div>
+          <div id="example" aria-live="polite" aria-atomic="true">
+            <div><code></code><strong></strong><p></p></div>
+          </div>
+        </div>
+      </section>
+
+      <section id="install">
+        <small>install</small>
+        <h2>make browserer your default.</h2>
+        <div class="install">
+          <div class="get">
+            <a class="primary mac-only" href="https://github.com/hesennivas/browserer/releases/latest/download/Browserer.dmg">download .dmg ↓</a>
+            <button class="primary other-only send">send to your mac</button>
+            <small>or with homebrew</small>
+            <div class="command">
+              <code>brew install --cask hesennivas/tap/browserer</code>
+              <button id="copy" aria-label="copy homebrew command"><span role="status">copy</span></button>
+            </div>
+          </div>
+          <ol>
+            <li>drag browserer to applications or install with homebrew.</li>
+            <li>open browserer. from its menu bar icon, choose <strong>make browserer the default browser...</strong></li>
+            <li>click a link in messages to try it.</li>
+          </ol>
+        </div>
+      </section>
+
+      <footer>
+        <a href="https://hesennivas.com">by hesen nivas ↗</a>
+        <span>no telemetry · mit license</span>
+        <a href="https://github.com/hesennivas/browserer">github ↗</a>
+      </footer>
+    </div>
+  </main>
+
+  <dialog aria-label="enlarged settings screenshot">
+    <button aria-label="close enlarged screenshot">×</button>
+    <img src="assets/img/icon.png" alt="">
+  </dialog>
+
+  <script>
+    if (document.documentElement.dataset.theme === 'light') {
+      document.querySelector('#demo img').src = 'assets/img/light/picker-safari.png'
+      document.querySelector('.screen img').src = 'assets/img/light/settings-browsers.png'
+    }
+  </script>
+</body>
+</html>
