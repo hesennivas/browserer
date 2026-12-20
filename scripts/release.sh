@@ -33,8 +33,13 @@ work="$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/browserer.XXXXXXXX")"
 export SIGN_KEYCHAIN="$work/signing.keychain-db"
 volume="$work/volume"
 mounted=false
+search_list=()
+while read -r keychain; do
+    search_list+=("$(tr -d '"' <<< "$keychain")")
+done < <(security list-keychains -d user)
 cleanup() {
     if [[ -f "$SIGN_KEYCHAIN" ]]; then
+        security list-keychains -d user -s ${search_list[@]+"${search_list[@]}"} || echo "::warning::Could not restore the keychain search list" >&2
         security delete-keychain "$SIGN_KEYCHAIN" || echo "::warning::Could not unregister temporary keychain" >&2
     fi
     if "$mounted"; then
@@ -56,9 +61,29 @@ if "$signed"; then
     security set-keychain-settings -lut 7200 "$SIGN_KEYCHAIN"
     security unlock-keychain -p "$password" "$SIGN_KEYCHAIN"
     security import "$work/signing.p12" -k "$SIGN_KEYCHAIN" -P "$DEVELOPER_ID_P12_PASSWORD" -T /usr/bin/codesign
+    # An exported .p12 often omits the intermediate certificate that makes the identity valid.
+    curl -fsSL --retry 3 -o "$work/DeveloperIDG2CA.cer" https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer
+    security import "$work/DeveloperIDG2CA.cer" -k "$SIGN_KEYCHAIN"
     security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$password" "$SIGN_KEYCHAIN" >/dev/null
-    export SIGN_IDENTITY="$DEVELOPER_ID_IDENTITY"
+    # codesign looks identities up through the search list, even with --keychain.
+    security list-keychains -d user -s "$SIGN_KEYCHAIN" ${search_list[@]+"${search_list[@]}"}
     unset password DEVELOPER_ID_P12_BASE64 DEVELOPER_ID_P12_PASSWORD NOTARY_KEY_P8_BASE64
+
+    # Sign with the imported identity's hash, so only the certificate from the secret can match.
+    identities="$(security find-identity -v -p codesigning "$SIGN_KEYCHAIN")"
+    developer_ids="$(grep -F '"Developer ID Application: ' <<< "$identities" || true)"
+    if [[ "$(grep -c . <<< "$developer_ids" || true)" != 1 ]]; then
+        echo "::error::Expected one valid Developer ID Application identity in the certificate," \
+             "found: $(tail -n 1 <<< "$identities")" >&2
+        exit 1
+    fi
+    if [[ "$developer_ids" != *"\"$DEVELOPER_ID_IDENTITY\""* ]]; then
+        echo "::error::DEVELOPER_ID_IDENTITY does not match the certificate's name;" \
+             "compare it with: security find-identity -v -p codesigning" >&2
+        exit 1
+    fi
+    SIGN_IDENTITY="$(awk '{ print $2 }' <<< "$developer_ids")"
+    export SIGN_IDENTITY
 fi
 
 notarize() {
