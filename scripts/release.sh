@@ -113,6 +113,7 @@ ditto -c -k --keepParent build/dSYMs "$out/$name-dSYMs.zip"
 # Finder layout on a private volume before compressing the entire disk.
 dmg="$out/$name.dmg"
 swift packaging/dmg/background.swift "$work/background.tiff"
+mkdir "$volume"
 if diskutil image create blank --help >/dev/null 2>&1; then
     diskutil image create blank --size 64M --volumeName browserer --format RAW "$work/disk.raw"
     diskutil image attach --nobrowse --mountPoint "$volume" "$work/disk.raw"
