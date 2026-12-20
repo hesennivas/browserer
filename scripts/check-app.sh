@@ -73,8 +73,9 @@ test -s "$helper/Contents/Resources/Wordmark.pdf"
 
 # Sum file lengths, independent of filesystem block size and compression.
 bytes=$(find "$app" -type f -exec stat -f %z {} + | awk '{ total += $1 } END { print total }')
-# 7 MB plus 512 KB of headroom. Sparkle accounts for about 2.2 MB.
-limit=7512000
+# 8 MB, measured on the CI toolchain that builds releases (about 300 KB larger than a local
+# build). Sparkle accounts for about 2.2 MB.
+limit=8000000
 echo "Universal bundle: $bytes bytes (limit $limit)"
 if (( bytes > limit )); then
     echo "Browserer.app exceeds the $limit byte budget" >&2
