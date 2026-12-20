@@ -67,10 +67,11 @@ public enum ChromiumProfileParser {
         }
     }
 
-    /// Reads and parses `Local State` inside `dataDirectory`.
-    public static func parse(in dataDirectory: URL) -> [DiscoveredProfile] {
+    /// Reads and parses `Local State` inside `dataDirectory`: no profiles when the file is missing
+    /// or unreadable, `ProfileAccessBlocked` when macOS refused the read.
+    public static func parse(in dataDirectory: URL) throws(ProfileAccessBlocked) -> [DiscoveredProfile] {
         let localStateURL = dataDirectory.appendingPathComponent("Local State", isDirectory: false)
-        guard let data = try? Data(contentsOf: localStateURL) else { return [] }
+        guard let data = try ProfileFileReader.read(localStateURL) else { return [] }
         return parse(localStateData: data, dataDirectory: dataDirectory, verifyDirectoriesExist: true)
     }
 

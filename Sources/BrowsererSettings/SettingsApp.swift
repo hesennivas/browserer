@@ -41,8 +41,9 @@ final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
             browsers?.apply(config.targets, extraBundleIDs: Set(config.rules.map(\.target.bundleID)))
             model?.configDidChange()
         }
-        browsers.addChangeObserver { [weak model] in
+        browsers.addChangeObserver { [weak browsers, weak model] in
             model?.targetsDidChange()
+            model?.profileAccessDidChange(blockedApps: browsers?.blockedProfileApps ?? [])
         }
         browsers.start()
 

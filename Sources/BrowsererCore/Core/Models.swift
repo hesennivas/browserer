@@ -254,6 +254,10 @@ public struct TargetSettings: Hashable, Sendable, Codable {
     public var hidden: [TargetID] = []
     /// Extra folders scanned for apps, besides the apps LaunchServices knows. `~` is expanded.
     public var appFolders: [String] = []
+    /// Lists each profile of Chromium- and Firefox-family browsers as its own target. Off by
+    /// default: discovery reads other browsers' data, which macOS blocks until the user allows it.
+    /// Rules that name a profile open it either way.
+    public var browserProfiles = false
 
     public init() {}
 
@@ -261,6 +265,7 @@ public struct TargetSettings: Hashable, Sendable, Codable {
         case order
         case hidden
         case appFolders = "app_folders"
+        case browserProfiles = "browser_profiles"
     }
 
     public init(from decoder: Decoder) throws {
@@ -268,6 +273,7 @@ public struct TargetSettings: Hashable, Sendable, Codable {
         order = try c.decodeIfPresent([TargetID].self, forKey: .order) ?? []
         hidden = try c.decodeIfPresent([TargetID].self, forKey: .hidden) ?? []
         appFolders = try c.decodeIfPresent([String].self, forKey: .appFolders) ?? []
+        browserProfiles = try c.decodeIfPresent(Bool.self, forKey: .browserProfiles) ?? false
     }
 }
 

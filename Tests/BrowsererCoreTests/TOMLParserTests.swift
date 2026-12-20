@@ -333,6 +333,7 @@ struct TOMLParserTests {
         config.targets.order = ["com.apple.Safari", "com.google.Chrome::Profile 1"]
         config.targets.hidden = ["com.microsoft.edgemac"]
         config.targets.appFolders = ["~/Apps", "/Applications/Custom"]
+        config.targets.browserProfiles = true
         config.rules = [
             RoutingRule(
                 name: "Slack -> Work",
@@ -368,7 +369,7 @@ struct TOMLParserTests {
         for key in [
             "picker_position", "show_menu_bar_icon", "strip_tracking_params",
             "unshorten_links", "launch_at_login", "force_picker_modifier",
-            "native_app_handoff", "order", "hidden", "app_folders",
+            "native_app_handoff", "order", "hidden", "app_folders", "browser_profiles",
         ] {
             #expect(template.contains(key))
         }

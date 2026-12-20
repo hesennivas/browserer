@@ -24,7 +24,10 @@ struct RulesSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ConfigStatusBanner()
+            // Only while there is something to report: an empty banner still adds stack spacing.
+            if model.loadError != nil || model.writeError != nil {
+                ConfigStatusBanner()
+            }
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Rules").font(.headline)
