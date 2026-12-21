@@ -45,7 +45,7 @@
       "name": "browserer",
       "url": "https://browserer.hesennivas.com/",
       "image": "https://browserer.hesennivas.com/assets/img/share.png",
-      "screenshot": "https://browserer.hesennivas.com/assets/img/dark/picker-safari.png",
+      "screenshot": "https://browserer.hesennivas.com/assets/img/dark/picker-safari.webp",
       "description": "A native macOS browser picker that routes links to browsers, profiles and apps.",
       "applicationCategory": "UtilitiesApplication",
       "operatingSystem": "macOS 14 or later",
@@ -87,7 +87,7 @@
         </div>
         <div class="stage">
           <div id="demo" role="group" aria-label="try the browser picker">
-            <img src="assets/img/dark/picker-safari.png" width="324" height="220" alt="pick a browser for github.com/hesennivas/browserer">
+            <img src="assets/img/dark/picker-safari.webp" width="324" height="220" alt="pick a browser for github.com/hesennivas/browserer">
             <div id="targets"></div>
             <div id="destination" role="status"><img src="assets/img/icon.png" alt=""><strong></strong></div>
           </div>
@@ -115,11 +115,11 @@
           </div>
         </div>
         <div class="gallery">
-          <button class="screen" aria-label="enlarge settings screenshot"><img src="assets/img/dark/settings-browsers.png" width="660" height="680" alt="browserer settings, browsers"></button>
+          <button class="screen" aria-label="enlarge settings screenshot"><img src="assets/img/dark/settings-browsers.webp" width="660" height="680" alt="browserer settings, browsers"></button>
           <div class="controls">
-            <button aria-label="previous screenshot">←</button>
+            <button aria-label="previous screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6"/></svg></button>
             <span aria-live="polite"></span>
-            <button aria-label="next screenshot">→</button>
+            <button aria-label="next screenshot"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6"/></svg></button>
           </div>
         </div>
       </section>
@@ -172,8 +172,8 @@
 
   <script>
     if (document.documentElement.dataset.theme === 'light') {
-      document.querySelector('#demo img').src = 'assets/img/light/picker-safari.png'
-      document.querySelector('.screen img').src = 'assets/img/light/settings-browsers.png'
+      document.querySelector('#demo img').src = 'assets/img/light/picker-safari.webp'
+      document.querySelector('.screen img').src = 'assets/img/light/settings-browsers.webp'
     }
   </script>
 </body>

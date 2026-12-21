@@ -67,7 +67,8 @@ li{padding:7px 0}
 .screen img{width:100%;height:auto;display:block;box-shadow:0 14px 40px #0002;outline:1px solid var(--rule);aspect-ratio:660/680}
 .controls{display:flex;justify-content:center;align-items:center;gap:14px;margin-top:20px;font:13px Mono,monospace}
 .controls span{min-width:14ch;text-align:center}
-.controls button{width:var(--tap);height:var(--tap);border:1px solid var(--control-border);border-radius:50%;font:20px Fira,sans-serif}
+.controls button{display:grid;place-items:center;width:var(--tap);height:var(--tap);border:1px solid var(--control-border);border-radius:50%}
+.controls svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 .controls button:hover{color:var(--paper);background:var(--ink)}
 .showcase{align-items:start}
 .screen img,dialog img{border-radius:var(--window-radius)}
