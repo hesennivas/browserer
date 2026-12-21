@@ -8,13 +8,13 @@ const targets = $('#targets')
 
 const icons = ids.map(id => {
   const icon = new Image()
-  icon.src = `assets/img/browsers/${id}.png`
+  icon.src = `assets/img/browsers/${id}.webp`
   return icon
 })
 const easeOut = 'cubic-bezier(.23,1,.32,1)'
 let resetTimer
 const currentTheme = () => document.documentElement.dataset.theme
-const source = name => `assets/img/${currentTheme()}/${name}.png`
+const source = name => `assets/img/${currentTheme()}/${name}.webp`
 let selected = 0
 let frames = []
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
