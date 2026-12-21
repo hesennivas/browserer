@@ -1,4 +1,6 @@
 const $ = selector => document.querySelector(selector)
+// absent when blocked, and never awaited so it can't delay a click
+const track = (name, data) => window.umami?.track(name, data)
 const theme = $('#theme')
 const browsers = ['safari','google chrome','firefox','helium']
 const keys = 'sgfh'
@@ -188,6 +190,7 @@ let copyTimer
 $('#copy').onclick = async () => {
   const label = $('#copy span')
   const command = $('#install code')
+  track('copy-brew')
   try {
     await navigator.clipboard.writeText(command.textContent)
     label.textContent = 'copied'
@@ -203,6 +206,7 @@ let sendTimer
 for (const button of document.querySelectorAll('.send')) {
   button.dataset.label = button.textContent
   button.onclick = async () => {
+    track('send-to-mac')
     const url = location.origin + location.pathname
     if (navigator.share) {
       try {
@@ -230,9 +234,16 @@ for (const button of theme.children) {
     document.documentElement.dataset.theme = button.value
     applyTheme()
     try { localStorage.setItem('browserer.theme', button.value) } catch {}
+    // a changed url counts as a page view, so only drop a theme that would override the saved one
     const url = new URL(location.href)
-    url.searchParams.set('theme', button.value)
+    url.searchParams.delete('theme')
     history.replaceState(null, '', url)
   }
 }
+document.addEventListener('click', event => {
+  const link = event.target.closest('a[href^="https://github.com/hesennivas/browserer"]')
+  if (!link) return
+  const area = link.closest('header, footer, .hero, #install')
+  track(link.href.endsWith('.dmg') ? 'download' : 'github', {place: area.id || area.className || area.localName})
+})
 applyTheme()
