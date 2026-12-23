@@ -115,13 +115,60 @@ public final class SettingsModel {
 
     // MARK: - Targets
 
-    public func isHidden(_ id: TargetID) -> Bool {
-        config.targets.hidden.contains(id)
+    /// Whether the picker offers only what the user selected: always with the donut, by choice
+    /// with the list.
+    public var picksFromSelection: Bool { config.pickerTargets.onlySelected }
+
+    public func isShown(_ id: TargetID) -> Bool {
+        shownTargets.contains { $0.id == id }
     }
 
-    public func setHidden(_ hidden: Bool, for id: TargetID) {
-        let updated = TargetListEditing.settingHidden(hidden, for: id, in: config.targets.hidden)
-        set(\.targets.hidden, updated)
+    /// The last browser shown stays: an empty selection means "not chosen yet", and an empty
+    /// picker could not open anything.
+    public func canChangeShown(_ id: TargetID) -> Bool {
+        !picksFromSelection || shownTargets.count > 1 || !isShown(id)
+    }
+
+    /// Adds a browser to the picker in use, or takes it out.
+    public func setShown(_ shown: Bool, for id: TargetID) {
+        guard picksFromSelection else {
+            set(\.targets.hidden, TargetListEditing.settingHidden(!shown, for: id, in: config.targets.hidden))
+            return
+        }
+        guard shown || canChangeShown(id) else { return }
+        let updated = TargetListEditing.settingSelected(
+            shown, for: id, current: shownTargets.map(\.id), selected: config.targets.selected, known: targets.map(\.id)
+        )
+        set(\.targets.selected, updated)
+    }
+
+    /// Switches the picker's style, keeping the browsers the donut starts with as the selection so
+    /// that installing another one later does not change them.
+    public func setPickerStyle(_ style: LinkPickerStyle) {
+        guard style != config.general.pickerStyle else { return }
+        edit {
+            $0.general.pickerStyle = style
+            self.keepStartingSelection(in: &$0)
+        }
+    }
+
+    /// Whether the list shows only the selected browsers or every one that is not hidden.
+    public func setListShowsOnlySelected(_ onlySelected: Bool) {
+        guard onlySelected != config.targets.onlySelected else { return }
+        edit {
+            $0.targets.onlySelected = onlySelected
+            self.keepStartingSelection(in: &$0)
+        }
+    }
+
+    private func keepStartingSelection(in config: inout AppConfig) {
+        guard config.pickerTargets.onlySelected, config.targets.selected.isEmpty else { return }
+        config.targets.selected = TargetOrdering.pickerTargets(in: targets, settings: config.pickerTargets).map(\.id)
+    }
+
+    /// The browsers that can be in the picker, shown or not, in order.
+    public var pickableTargets: [BrowserTarget] {
+        targets.filter { $0.kind == .browser }
     }
 
     /// Moves targets like SwiftUI's `onMove` and writes the full resulting order.
@@ -139,9 +186,13 @@ public final class SettingsModel {
     }
 
     /// Targets the picker shows, in order.
-    public var shownTargets: [BrowserTarget] {
-        let hidden = Set(config.targets.hidden)
-        return targets.filter { !hidden.contains($0.id) }
+    public var shownTargets: [BrowserTarget] { targets(for: config.general.pickerStyle) }
+
+    /// Targets the picker would show in `style`, for previewing it.
+    public func targets(for style: LinkPickerStyle) -> [BrowserTarget] {
+        var config = config
+        config.general.pickerStyle = style
+        return TargetOrdering.pickerTargets(in: targets, settings: config.pickerTargets)
     }
 
     public var hotkeyIssues: [TargetID: TargetListEditing.HotkeyIssue] {

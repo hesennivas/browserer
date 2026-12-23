@@ -4,7 +4,8 @@ browserer creates a commented template at `~/.config/browserer/config.toml` on f
 
 | Key | Default | Effect |
 | --- | --- | --- |
-| `general.picker_position` | `"cursor"` | Place the picker at the pointer or use `"center"` for the center of the screen. |
+| `general.picker_style` | `"list"` | Show the picker as a list, or use `"donut"` for a ring of browsers around the pointer. See [Donut](#donut). |
+| `general.picker_position` | `"cursor"` | Place the list at the pointer or use `"center"` for the center of the screen. The donut is always around the pointer. |
 | `general.show_menu_bar_icon` | `true` | Show the menu bar icon. |
 | `general.strip_tracking_params` | `true` | Remove known tracking parameters and unwrap known redirects locally. |
 | `general.unshorten_links` | `true` | Expand known short links after the picker opens. |
@@ -15,7 +16,9 @@ browserer creates a commented template at `~/.config/browserer/config.toml` on f
 | `updates.install_automatically` | `false` | Download updates in the background and install them while browserer is idle. Has no effect while `updates.check_automatically` is `false`. |
 | `hotkeys` | Empty table | Map quoted target IDs to single ASCII letters or digits `1` through `9`. browserer assigns available keys automatically to remaining targets. |
 | `targets.order` | `[]` | List target IDs to show first, in the given order. Other targets follow in their default order. |
-| `targets.hidden` | `[]` | Hide these target IDs from the picker. Rules can still open them. |
+| `targets.hidden` | `[]` | Hide these target IDs from the list while it shows every browser. Rules can still open them. |
+| `targets.only_selected` | `false` | Show only the `targets.selected` browsers in the list. The donut always does. |
+| `targets.selected` | `[]` | Target IDs selected for the picker, shown in `targets.order`. While empty, the picker starts with the first four well-known browsers, or the first eight that are left if you hid some. |
 | `targets.app_folders` | `[]` | Scan additional folders for apps. A leading `~/` expands to your home folder. |
 | `targets.browser_profiles` | `false` | List each profile of supported Chromium-family and Firefox-family browsers as its own target. Allow browserer for each browser in Files & Folders. |
 | `rules` | `[]` | User routing rules. Add one `[[rules]]` block per rule. |
@@ -26,6 +29,18 @@ A target ID is a bundle ID such as `com.apple.Safari` or a bundle ID with a prof
 [hotkeys]
 "com.apple.Safari" = "s"
 ```
+
+## Donut
+
+With `general.picker_style = "donut"`, a link opens a ring of browsers around the pointer. The first browser is at the top and the others follow clockwise, in `targets.order`.
+
+Move toward a browser to open the link there, without a click. Moving across the ring opens at once. Stopping on a browser opens it after 0.12 seconds, and moving back to the middle before that opens nothing. Hotkeys, the arrow keys with Return, and ⌘C work as in the list. Click the middle or press Esc to skip the link.
+
+Press Option, Shift or Command after the donut appears, then move, to open a private window, open in the background, or always open the site there. A key still held from clicking the link does not count until you release it.
+
+Private windows work in Chrome, Helium, Brave, Edge, Vivaldi, Firefox and browsers based on Firefox. Safari, Arc, Dia, Opera and Ardia give other apps no dependable way to open one. They fade while Option is held, in the list too, and choosing one keeps the link instead of opening it in a normal window.
+
+Next to a screen edge, where the ring does not fit around the pointer, the pointer moves to the center of the ring. When several links arrive together, the ring for the next link follows the pointer until it rests.
 
 ## Routing rules
 

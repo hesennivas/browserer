@@ -4,9 +4,10 @@ import BrowsererKit
 import os
 
 /// Coordinates the pre-warmed `PickerPanel`, background Public Suffix List loading,
-/// placement clamping, click-outside dismissal, and single-shot decision delivery.
+/// focus, click-outside dismissal, and single-shot decision delivery. What the panel shows, and
+/// where, is up to its `PickerContent`: the list or the donut, as the settings say.
 ///
-/// To keep `present` to a single cheap frame, the rows are configured ahead of time: when the
+/// To keep `present` to a single cheap frame, the targets are configured ahead of time: when the
 /// target list changes (if the icon provider also provides the targets) and when settings change,
 /// the hidden panel is updated and laid out, so presenting only fills in the URL bar.
 @MainActor
@@ -22,7 +23,9 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     private weak var iconProvider: (any BrowserIconProviding)?
     private weak var targetProvider: (any BrowserProviding)?
     private var panel: PickerPanel?
-    private var viewController: PickerViewController?
+    private var viewController: (any PickerContent)?
+    /// The style `viewController` was built for.
+    private var builtStyle = LinkPickerStyle.list
     private var publicSuffixList: PublicSuffixList?
     private var hasStartedPSLLoad = false
     private var hasReportedDecision = true
@@ -53,12 +56,16 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         startLoadingPublicSuffixListIfNeeded()
         guard panel == nil else { return }
 
-        let vc = PickerViewController()
+        builtStyle = settings.style
+        let vc: any PickerContent = switch settings.style {
+        case .list: PickerViewController()
+        case .donut: DonutViewController()
+        }
         vc.onDecision = { [weak self] decision in
             self?.reportDecision(decision)
         }
-        vc.onPreferredSizeChange = { [weak self] newSize in
-            self?.resizeVisiblePanel(to: newSize)
+        vc.onResize = { [weak self] in
+            self?.reflowVisiblePanel()
         }
 
         let initialRect = NSRect(x: -10_000, y: -10_000, width: PickerViewController.panelWidth, height: 180)
@@ -68,10 +75,13 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         newPanel.onKeyEvent = { [weak vc] event in
             vc?.handleKeyEvent(event) ?? false
         }
+        newPanel.onModifiersChanged = { [weak vc] in
+            vc?.modifiersDidChange()
+        }
 
-        // Nothing in the list is drawn until the first link, keeping the rows' backing stores
-        // out of the idle footprint.
-        vc.defersRowDrawing = true
+        // Nothing is drawn until the first link, keeping the backing stores out of the idle
+        // footprint.
+        vc.defersDrawing = true
 
         self.viewController = vc
         self.panel = newPanel
@@ -82,6 +92,13 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
         let startInstant = clock.now
         let signpostState = signposter.beginInterval("PickerSummon", id: signposter.makeSignpostID())
 
+        // The coordinator shows the same link again when the target list changes: keep the
+        // filter, the selection and the panel's position.
+        let isRepresent = isVisible && !hasReportedDecision && shownLinkID == link.id
+        if !isRepresent, builtStyle != settings.style {
+            // The style changed while the last link was still shown.
+            discardPanel()
+        }
         if panel == nil {
             prewarm()
         }
@@ -96,9 +113,6 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
             panel.allowsKey = true
         }
 
-        // The coordinator shows the same link again when the target list changes: keep the
-        // filter, the selection and the panel's position.
-        let isRepresent = isVisible && !hasReportedDecision && shownLinkID == link.id
         shownLinkID = link.id
         hasReportedDecision = false
 
@@ -112,20 +126,19 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
             preservingState: isRepresent
         )
 
-        let targetSize = viewController.preferredPanelSize
         if isRepresent {
-            resizeVisiblePanel(to: targetSize)
+            reflowVisiblePanel()
         } else {
-            let targetFrame = PickerPanel.frame(
-                for: targetSize,
+            let targetFrame = viewController.place(
                 position: settings.position,
                 mouseLocation: NSEvent.mouseLocation,
                 screens: NSScreen.screens
             )
             panel.setFrame(targetFrame, display: false)
-            viewController.defersRowDrawing = false
+            viewController.defersDrawing = false
             panel.orderFrontRegardless()
             panel.makeKey()
+            viewController.presentationDidBegin()
             installOutsideClickMonitor()
         }
 
@@ -150,6 +163,10 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
             // Show the new hotkeys on the open picker; its position stays until the next link.
             viewController?.prepare(targets: currentTargets, hotkeyOverrides: settings.hotkeys, iconProvider: iconProvider)
         } else {
+            if panel != nil, builtStyle != settings.style {
+                discardPanel()
+                prewarm()
+            }
             prepareHiddenPanel()
         }
     }
@@ -165,8 +182,7 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
 
     func dismiss() {
         hasReportedDecision = true
-        removeOutsideClickMonitor()
-        panel?.orderOut(nil)
+        hidePanel()
     }
 
     // MARK: - NSWindowDelegate
@@ -207,7 +223,7 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
             panel.setFrame(NSRect(origin: panel.frame.origin, size: size), display: false)
         }
         panel.layoutIfNeeded()
-        viewController.premeasure(rowCount: targets.count)
+        viewController.premeasure()
     }
 
     /// Orders the panel in once, off-screen and fully transparent, without making it key: the
@@ -235,30 +251,32 @@ final class PickerController: NSObject, PickerPresenting, NSWindowDelegate {
     private func reportDecision(_ decision: PickerDecision) {
         guard !hasReportedDecision else { return }
         hasReportedDecision = true
-        removeOutsideClickMonitor()
-        panel?.orderOut(nil)
+        hidePanel()
         onDecision?(decision)
     }
 
-    private func resizeVisiblePanel(to newSize: NSSize) {
-        guard let panel, panel.isVisible, panel.frame.size != newSize else { return }
-        // Keep the top edge anchored so the URL bar stays stationary while filtering.
-        let current = panel.frame
-        let newOriginY = current.maxY - newSize.height
-        var updated = NSRect(x: current.origin.x, y: newOriginY, width: newSize.width, height: newSize.height)
+    private func hidePanel() {
+        removeOutsideClickMonitor()
+        viewController?.presentationDidEnd()
+        panel?.orderOut(nil)
+    }
 
-        if let screen = panel.screen ?? NSScreen.main {
-            let visible = screen.visibleFrame
-            let margin: CGFloat = 8
-            if updated.minY < visible.minY + margin {
-                updated.origin.y = visible.minY + margin
-            }
-            if updated.maxY > visible.maxY - margin {
-                updated.origin.y = visible.maxY - margin - updated.height
-            }
-        }
+    /// Drops the panel of the previous style; `prewarm` builds the next one.
+    private func discardPanel() {
+        guard let panel else { return }
+        panel.delegate = nil
+        hidePanel()
+        panel.contentViewController = nil
+        isWarmingUp = false
+        self.panel = nil
+        viewController = nil
+    }
 
-        panel.setFrame(updated, display: true)
+    private func reflowVisiblePanel() {
+        guard let panel, let viewController, panel.isVisible else { return }
+        let frame = viewController.reflow(from: panel.frame, on: panel.screen ?? NSScreen.main)
+        guard panel.frame != frame else { return }
+        panel.setFrame(frame, display: true)
     }
 
     private func installOutsideClickMonitor() {

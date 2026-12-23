@@ -3,13 +3,13 @@ import BrowsererCore
 import BrowsererKit
 import QuartzCore
 
-/// Manages the picker's anti-phishing URL bar, fuzzy filter indicator, target rows, footer hint
+/// The list style of the picker. Manages the anti-phishing URL bar, fuzzy filter indicator, target rows, footer hint
 /// and keyboard/click interaction state.
 ///
 /// Rows are kept in the list between presentations and only reconfigured when what they show
 /// changes, so presenting the same target list again does no view or layout work beyond the URL bar.
 @MainActor
-final class PickerViewController: NSViewController {
+final class PickerViewController: NSViewController, PickerContent {
     static let panelWidth: CGFloat = 324
     private static let maxVisibleRows = 9
     private static let initialRowPoolSize = 10
@@ -26,7 +26,7 @@ final class PickerViewController: NSViewController {
     private static let footerKeyFont = NSFont.systemFont(ofSize: 10.5, weight: .medium)
 
     var onDecision: ((PickerDecision) -> Void)?
-    var onPreferredSizeChange: ((NSSize) -> Void)?
+    var onResize: (() -> Void)?
 
     private let effectView = NSVisualEffectView()
     private let rootStack = NSStackView()
@@ -63,6 +63,10 @@ final class PickerViewController: NSViewController {
     // Presentation state
     private var currentLink: InterceptedLink?
     private var alwaysOpenHost: String?
+    /// The modifier keys held now, which decide how a click opens the link.
+    private var heldOptions = LaunchOptions.default
+    /// Why the last choice did nothing, until the user selects another target.
+    private var refusal: String?
     private var allTargets: [BrowserTarget] = []
     private var displayedTargets: [BrowserTarget] = []
     private var hotkeyOverrides: [TargetID: Character] = [:]
@@ -346,10 +350,11 @@ final class PickerViewController: NSViewController {
         psl: PublicSuffixList?,
         hotkeyOverrides: [TargetID: Character],
         iconProvider: (any BrowserIconProviding)?,
-        preservingState: Bool = false
+        preservingState: Bool
     ) {
         let selectedID = preservingState && selectedIndex < displayedTargets.count ? displayedTargets[selectedIndex].id : nil
         if !preservingState {
+            refusal = nil
             filterQuery = ""
         }
         if !filterQuery.isEmpty {
@@ -388,11 +393,15 @@ final class PickerViewController: NSViewController {
         updateURLBar(for: url, psl: psl, animated: true, keepPathRow: true)
         updateFooter(animated: true)
         if hadPath != !pathLabel.isHidden {
-            onPreferredSizeChange?(preferredPanelSize)
+            onResize?()
         }
     }
 
-    func updatePendingCount(_ count: Int, animated: Bool = true) {
+    func updatePendingCount(_ count: Int) {
+        updatePendingCount(count, animated: true)
+    }
+
+    private func updatePendingCount(_ count: Int, animated: Bool) {
         let newCount = max(0, count)
         let oldCount = pendingCount
         pendingCount = newCount
@@ -441,10 +450,11 @@ final class PickerViewController: NSViewController {
 
     private var measuredHeights: [LayoutKey: CGFloat] = [:]
 
-    /// Measures the panel heights a link can need with `rowCount` targets (with and without a path
+    /// Measures the panel heights a link can need with the prepared targets (with and without a path
     /// row, with the footer), so `present` never pays for a layout pass to size the panel.
-    func premeasure(rowCount: Int) {
+    func premeasure() {
         loadViewIfNeeded()
+        let rowCount = allTargets.count
         let pathWasHidden = pathLabel.isHidden
         let footerWasHidden = footerContainer.isHidden
         let listHeight = scrollHeightConstraint?.constant
@@ -459,12 +469,31 @@ final class PickerViewController: NSViewController {
         if let listHeight { scrollHeightConstraint?.constant = listHeight }
     }
 
+    func place(position: PickerPosition, mouseLocation: NSPoint, screens: [NSScreen]) -> NSRect {
+        PickerPanel.frame(for: preferredPanelSize, position: position, mouseLocation: mouseLocation, screens: screens)
+    }
+
+    /// Keeps the top edge anchored so the URL bar stays stationary while filtering.
+    func reflow(from current: NSRect, on screen: NSScreen?) -> NSRect {
+        let size = preferredPanelSize
+        var updated = NSRect(x: current.origin.x, y: current.maxY - size.height, width: size.width, height: size.height)
+        if let visible = screen?.visibleFrame {
+            let margin: CGFloat = 8
+            if updated.minY < visible.minY + margin {
+                updated.origin.y = visible.minY + margin
+            }
+            if updated.maxY > visible.maxY - margin {
+                updated.origin.y = visible.maxY - margin - updated.height
+            }
+        }
+        return updated
+    }
+
     private static func listHeight(rowCount: Int) -> CGFloat {
         rowCount == 0 ? emptyListHeight : CGFloat(min(rowCount, maxVisibleRows)) * TargetRowView.rowHeight + listInsets
     }
 
-    /// While true the rows are configured and laid out but not drawn (see `PickerController.prewarm`).
-    var defersRowDrawing: Bool {
+    var defersDrawing: Bool {
         get { rowsStack.isHidden }
         set {
             loadViewIfNeeded()
@@ -497,32 +526,8 @@ final class PickerViewController: NSViewController {
         userInfoBadge.isHidden = !info.hasUserInfo
         idnBadge.isHidden = !info.isIDN
 
-        let attributed = NSMutableAttributedString()
-        if let userInfo = info.userInfoDisplay {
-            attributed.append(NSAttributedString(
-                string: userInfo,
-                attributes: [.font: Self.hostBoldFont, .foregroundColor: NSColor.systemRed]
-            ))
-        }
-        if !info.hostPrefix.isEmpty {
-            attributed.append(NSAttributedString(
-                string: info.hostPrefix,
-                attributes: [.font: Self.hostFont, .foregroundColor: NSColor.secondaryLabelColor]
-            ))
-        }
-        attributed.append(NSAttributedString(
-            string: info.emphasizedHost,
-            attributes: [.font: Self.hostBoldFont, .foregroundColor: NSColor.labelColor]
-        ))
-        if let port = info.portDisplay {
-            attributed.append(NSAttributedString(
-                string: port,
-                attributes: [.font: Self.hostFont, .foregroundColor: NSColor.secondaryLabelColor]
-            ))
-        }
-
-        hostLabel.attributedStringValue = attributed
-        hostLabel.setAccessibilityLabel(buildAccessibleURLDescription(info))
+        hostLabel.attributedStringValue = LinkText.host(info, font: Self.hostFont, emphasizedFont: Self.hostBoldFont)
+        hostLabel.setAccessibilityLabel(LinkText.accessibilityDescription(info))
 
         if info.pathAndQuery.isEmpty {
             pathLabel.stringValue = ""
@@ -543,16 +548,54 @@ final class PickerViewController: NSViewController {
         layer.add(transition, forKey: "contents")
     }
 
-    private func buildAccessibleURLDescription(_ info: URLDisplayInfo) -> String {
-        var parts: [String] = []
-        if info.isInsecureHTTP { parts.append("Not secure HTTP") }
-        if info.hasUserInfo { parts.append("Contains user credentials in URL") }
-        if info.isIDN { parts.append("Internationalized domain") }
-        parts.append("\(info.hostPrefix)\(info.emphasizedHost)\(info.portDisplay ?? "")")
-        return parts.joined(separator: ", ")
+    func presentationDidBegin() {
+        modifiersDidChange()
+    }
+
+    func modifiersDidChange() {
+        let held = PickerKeys.modifiers(in: NSEvent.modifierFlags)
+        let options = LaunchOptions(inBackground: held.contains(.shift), privateWindow: held.contains(.option))
+        guard options != heldOptions else { return }
+        heldOptions = options
+        dimNonPrivateRows()
+        refreshFooter()
+    }
+
+    /// Fades the targets that cannot open a private window, while one is asked for.
+    private func dimNonPrivateRows() {
+        for row in rowPool.prefix(visibleRowCount) {
+            let isDimmed = heldOptions.privateWindow && row.target?.canOpenPrivately == false
+            let alpha: CGFloat = isDimmed ? 0.35 : 1
+            if row.alphaValue != alpha { row.alphaValue = alpha }
+        }
+    }
+
+    /// Updates the footer of the shown panel, which grows if the link had none.
+    private func refreshFooter() {
+        let wasHidden = footerContainer.isHidden
+        updateFooter(animated: false)
+        if footerContainer.isHidden != wasHidden { onResize?() }
+    }
+
+    /// The footer while modifier keys are held or a choice was refused.
+    private var footerNotice: String? {
+        if let refusal { return refusal }
+        if heldOptions.privateWindow, displayedTargets.indices.contains(selectedIndex),
+           !displayedTargets[selectedIndex].canOpenPrivately {
+            return PickerText.privateUnavailable(for: displayedTargets[selectedIndex])
+        }
+        return PickerText.modifierHint(options: heldOptions, always: false, host: nil)
     }
 
     private func updateFooter(animated: Bool) {
+        if !displayedTargets.isEmpty, let notice = footerNotice {
+            footerLabel.attributedStringValue = NSAttributedString(string: notice, attributes: [
+                .font: Self.footerKeyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: LinkText.hintTruncation,
+            ])
+            footerLabel.setAccessibilityLabel(notice)
+            footerContainer.isHidden = false
+            return
+        }
         guard let host = alwaysOpenHost, !displayedTargets.isEmpty else {
             footerContainer.isHidden = true
             for row in rowPool.prefix(visibleRowCount) { row.alwaysOpenActionName = nil }
@@ -567,6 +610,7 @@ final class PickerViewController: NSViewController {
             attributes: [.font: Self.footerKeyFont, .foregroundColor: NSColor.secondaryLabelColor]
         )
         text.append(NSAttributedString(string: hint, attributes: [.font: Self.footerFont, .foregroundColor: NSColor.tertiaryLabelColor]))
+        text.addAttribute(.paragraphStyle, value: LinkText.hintTruncation, range: NSRange(location: 0, length: text.length))
         footerLabel.attributedStringValue = text
         footerLabel.setAccessibilityLabel("Command Return: \(hint)")
         if footerContainer.isHidden { footerContainer.isHidden = false }
@@ -586,7 +630,7 @@ final class PickerViewController: NSViewController {
         renderRows()
         updateFooter(animated: false)
         scrollView.contentView.scroll(to: .zero)
-        onPreferredSizeChange?(preferredPanelSize)
+        onResize?()
     }
 
     private func updateFilterBar() {
@@ -629,6 +673,7 @@ final class PickerViewController: NSViewController {
             }
         }
         visibleRowCount = count
+        dimNonPrivateRows()
 
         let listHeight = Self.listHeight(rowCount: count)
         if scrollHeightConstraint?.constant != listHeight {
@@ -651,6 +696,10 @@ final class PickerViewController: NSViewController {
             row.scrollToVisible(row.bounds)
             NSAccessibility.post(element: row, notification: .focusedUIElementChanged)
         }
+        if refusal != nil || heldOptions.privateWindow {
+            refusal = nil
+            refreshFooter()
+        }
     }
 
     private func activateRow(at index: Int, options: LaunchOptions, always: Bool) {
@@ -661,6 +710,12 @@ final class PickerViewController: NSViewController {
     /// Reports the choice; "always" falls back to a plain open when the link has no host to
     /// remember.
     private func decide(_ target: BrowserTarget, options: LaunchOptions, always: Bool) {
+        guard !options.privateWindow || target.canOpenPrivately else {
+            NSSound.beep()
+            refusal = PickerText.privateUnavailable(for: target)
+            refreshFooter()
+            return
+        }
         if always, alwaysOpenHost != nil {
             onDecision?(.openAlways(target, options))
         } else {
@@ -739,7 +794,7 @@ final class PickerViewController: NSViewController {
 
         // Hotkeys are active only when the fuzzy filter is empty.
         if filterQuery.isEmpty,
-           let hotkey = Self.hotkeyCharacter(from: event),
+           let hotkey = PickerKeys.hotkey(from: event),
            let target = targetsByHotkey[hotkey]
         {
             decide(target, options: options, always: false)
@@ -747,7 +802,7 @@ final class PickerViewController: NSViewController {
         }
 
         // Any other printable key starts or edits the fuzzy filter.
-        guard !flags.contains(.option), let typed = Self.printableCharacters(from: event) else {
+        guard !flags.contains(.option), let typed = PickerKeys.printableCharacters(from: event) else {
             return false
         }
 
@@ -768,141 +823,10 @@ final class PickerViewController: NSViewController {
         pb.setString(url.absoluteString, forType: .string)
         onDecision?(.copied)
     }
-
-    private static func hotkeyCharacter(from event: NSEvent) -> Character? {
-        if let chars = event.charactersIgnoringModifiers,
-           chars.count == 1,
-           let first = chars.first,
-           let normalized = HotkeyAssigner.normalizedHotkey(first)
-        {
-            return normalized
-        }
-
-        // Handle Shift+digit (e.g. Shift+1 produces '!' on US keyboards).
-        switch event.keyCode {
-        case 18: return "1"
-        case 19: return "2"
-        case 20: return "3"
-        case 21: return "4"
-        case 23: return "5"
-        case 22: return "6"
-        case 26: return "7"
-        case 28: return "8"
-        case 25: return "9"
-        default: return nil
-        }
-    }
-
-    private static func printableCharacters(from event: NSEvent) -> String? {
-        guard let chars = event.characters, !chars.isEmpty else { return nil }
-        let filtered = chars.unicodeScalars.filter { scalar in
-            // Exclude ASCII control chars and Apple private-use function keys (0xF700-0xF8FF).
-            scalar.value >= 0x20 && scalar.value != 0x7F && !(scalar.value >= 0xF700 && scalar.value <= 0xF8FF)
-        }
-        guard !filtered.isEmpty else { return nil }
-        return String(String.UnicodeScalarView(filtered))
-    }
 }
 
 // MARK: - Supporting Views
 
 private final class FlippedDocumentView: NSView {
     override var isFlipped: Bool { true }
-}
-
-@MainActor
-private final class BadgePillView: NSView {
-    private let label = NSTextField(labelWithString: "")
-    private let tint: NSColor
-    /// Emphasized pills (the pending count) are filled with the tint, with white text.
-    private let emphasized: Bool
-
-    init(text: String, tint: NSColor, emphasized: Bool = false) {
-        self.tint = tint
-        self.emphasized = emphasized
-        super.init(frame: .zero)
-        translatesAutoresizingMaskIntoConstraints = false
-        wantsLayer = true
-        layer?.cornerRadius = emphasized ? 7.5 : 4
-        setContentHuggingPriority(.required, for: .horizontal)
-        setContentCompressionResistancePriority(.required, for: .horizontal)
-
-        label.translatesAutoresizingMaskIntoConstraints = false
-        label.stringValue = text
-        label.font = emphasized
-            ? .monospacedDigitSystemFont(ofSize: 10, weight: .semibold)
-            : .systemFont(ofSize: 9.5, weight: .semibold)
-        label.alignment = .center
-        label.setAccessibilityElement(false)
-        addSubview(label)
-
-        NSLayoutConstraint.activate([
-            label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: emphasized ? 6 : 4),
-            label.trailingAnchor.constraint(equalTo: trailingAnchor, constant: emphasized ? -6 : -4),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 1.5),
-            label.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -1.5),
-            widthAnchor.constraint(greaterThanOrEqualTo: heightAnchor),
-        ])
-
-        setAccessibilityElement(true)
-        setAccessibilityRole(.staticText)
-        setAccessibilityLabel(text)
-        updateColors()
-    }
-
-    @available(*, unavailable)
-    required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
-    }
-
-    func setText(_ text: String) {
-        guard label.stringValue != text else { return }
-        label.stringValue = text
-    }
-
-    /// A short bump in size (and a fade-in when it appears) that draws the eye to a changed
-    /// count without moving anything else.
-    func pulse(appearing: Bool) {
-        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let bounds = layer.bounds
-        // View-backing layers are anchored at their origin: scale around the center explicitly.
-        let grow = CATransform3DConcat(
-            CATransform3DConcat(
-                CATransform3DMakeTranslation(-bounds.midX, -bounds.midY, 0),
-                CATransform3DMakeScale(1.18, 1.18, 1)
-            ),
-            CATransform3DMakeTranslation(bounds.midX, bounds.midY, 0)
-        )
-        let scale = CAKeyframeAnimation(keyPath: "transform")
-        scale.values = [CATransform3DIdentity, grow, CATransform3DIdentity].map { NSValue(caTransform3D: $0) }
-        scale.keyTimes = [0, 0.4, 1]
-        scale.duration = 0.28
-        scale.timingFunctions = [CAMediaTimingFunction(name: .easeOut), CAMediaTimingFunction(name: .easeIn)]
-        layer.add(scale, forKey: "pulse")
-
-        if appearing {
-            let fade = CABasicAnimation(keyPath: "opacity")
-            fade.fromValue = 0
-            fade.toValue = 1
-            fade.duration = 0.18
-            layer.add(fade, forKey: "appear")
-        }
-    }
-
-    override func viewDidChangeEffectiveAppearance() {
-        super.viewDidChangeEffectiveAppearance()
-        updateColors()
-    }
-
-    private func updateColors() {
-        effectiveAppearance.performAsCurrentDrawingAppearance {
-            if emphasized {
-                layer?.backgroundColor = tint.withAlphaComponent(0.9).cgColor
-                label.textColor = .white
-            } else {
-                layer?.backgroundColor = tint.withAlphaComponent(0.18).cgColor
-                label.textColor = tint
-            }
-        }
-    }
 }

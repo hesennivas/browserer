@@ -4,11 +4,18 @@ import BrowsererKit
 import Observation
 import SwiftUI
 
+/// The tabs of the Settings window, in order.
+enum SettingsTab: Int {
+    case general, picker, browsers, rules
+}
+
 /// App services the Settings views need besides `SettingsModel`. Lives only while the window is open.
 @MainActor
 final class SettingsServices {
     let icons: TargetIcons
     let apps = AppCatalog()
+    /// Switches the window to another tab.
+    var showTab: (SettingsTab) -> Void = { _ in }
 
     init(iconProvider: (any BrowserIconProviding)?) {
         self.icons = TargetIcons(provider: iconProvider)

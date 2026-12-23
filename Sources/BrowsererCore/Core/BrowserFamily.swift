@@ -7,6 +7,8 @@ import Foundation
 /// them to the running instance and exiting. Only browsers known to do that belong to `.chromium`
 /// or `.firefox`; everything else is `.other` and opens normally, ignoring the flags.
 ///
+/// Safari has neither command-line flags nor scripting for private windows.
+///
 /// Deliberately `.other` although Chromium based:
 /// - Arc and Dia: custom shells with no documented support for `--incognito` or
 ///   `--profile-directory`, so a forwarded launch could drop the link.
@@ -31,6 +33,7 @@ public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
         "com.microsoft.edgemac.beta",
         "com.microsoft.edgemac.dev",
         "com.microsoft.edgemac.canary",
+        "net.imput.helium",
         "com.vivaldi.vivaldi",
         "com.vivaldi.vivaldi.snapshot",
         "org.chromium.chromium",
@@ -50,6 +53,27 @@ public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
         "com.apple.safari",
         "com.apple.safaritechnologypreview",
     ]
+
+    /// Web browsers that are `.other` here because their command line is unknown or unreliable.
+    private static let otherBrowserBundleIDs: Set<String> = [
+        "ai.perplexity.comet",
+        "com.ardia.browser",
+        "com.duckduckgo.macos.browser",
+        "com.kagi.kagimacos",
+        "com.openai.atlas",
+        "com.operasoftware.opera",
+        "com.operasoftware.operagx",
+        "company.thebrowser.browser",
+        "company.thebrowser.dia",
+        "net.waterfox.waterfox",
+        "org.torproject.torbrowser",
+    ]
+
+    /// Whether the app is known to be a web browser. Terminals, chat apps and other tools also
+    /// register for http links; they are offered like any browser, but never picked for the user.
+    public static func isKnownBrowser(bundleID: String) -> Bool {
+        detect(bundleID: bundleID) != .other || otherBrowserBundleIDs.contains(IDNA.lowercaseASCII(bundleID))
+    }
 
     public static func detect(bundleID: String) -> BrowserFamily {
         let key = IDNA.lowercaseASCII(bundleID)
@@ -87,7 +111,8 @@ public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
                 args.append("--profile-directory=\(profile)")
             }
             if options.privateWindow {
-                args.append("--incognito")
+                // Edge has its own name for it. Chromium ignores switches it does not know.
+                args += ["--incognito", "--inprivate"]
             }
             args.append(url.absoluteString)
             return args

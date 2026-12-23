@@ -85,6 +85,10 @@ public struct BrowserTarget: Hashable, Identifiable, Sendable {
 
     public var id: TargetID { TargetID(bundleID: bundleID, profileID: profile?.id) }
 
+    /// Whether a link can be opened in a private window here. The pickers refuse a private open
+    /// anywhere else: a normal window would keep in the history what was meant to be private.
+    public var canOpenPrivately: Bool { BrowserFamily.detect(bundleID: bundleID).supportsPrivateWindowFlag }
+
     /// Name shown in the picker: `Google Chrome` or `Google Chrome - Work`.
     public var displayName: String {
         guard let profile else { return appName }
@@ -96,7 +100,7 @@ public struct BrowserTarget: Hashable, Identifiable, Sendable {
 public struct LaunchOptions: Hashable, Sendable {
     /// Open without bringing the browser to the front.
     public var inBackground: Bool
-    /// Open in a private/incognito window where the browser supports it.
+    /// Open in a private/incognito window. Only for targets that can (`canOpenPrivately`).
     public var privateWindow: Bool
 
     public init(inBackground: Bool = false, privateWindow: Bool = false) {
@@ -173,6 +177,14 @@ public enum PickerPosition: String, Hashable, Sendable, Codable, CaseIterable {
     case center
 }
 
+/// How the picker looks and how a target is chosen in it.
+public enum LinkPickerStyle: String, Hashable, Sendable, Codable, CaseIterable {
+    /// A list of targets: click one, or press its key.
+    case list
+    /// A ring of targets around the pointer: move toward one to open the link there, without a click.
+    case donut
+}
+
 /// A modifier key, as named in `config.toml`.
 public enum ModifierKey: String, Hashable, Sendable, Codable, CaseIterable {
     case shift
@@ -184,6 +196,8 @@ public enum ModifierKey: String, Hashable, Sendable, Codable, CaseIterable {
 
 /// The `[general]` table.
 public struct GeneralSettings: Hashable, Sendable, Codable {
+    public var pickerStyle: LinkPickerStyle = .list
+    /// Where the list appears. The donut is always around the pointer.
     public var pickerPosition: PickerPosition = .cursor
     public var showMenuBarIcon = true
     public var stripTrackingParams = true
@@ -199,6 +213,7 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
     public init() {}
 
     enum CodingKeys: String, CodingKey {
+        case pickerStyle = "picker_style"
         case pickerPosition = "picker_position"
         case showMenuBarIcon = "show_menu_bar_icon"
         case stripTrackingParams = "strip_tracking_params"
@@ -212,6 +227,7 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         let d = GeneralSettings()
+        pickerStyle = try c.decodeIfPresent(LinkPickerStyle.self, forKey: .pickerStyle) ?? d.pickerStyle
         pickerPosition = try c.decodeIfPresent(PickerPosition.self, forKey: .pickerPosition) ?? d.pickerPosition
         showMenuBarIcon = try c.decodeIfPresent(Bool.self, forKey: .showMenuBarIcon) ?? d.showMenuBarIcon
         stripTrackingParams = try c.decodeIfPresent(Bool.self, forKey: .stripTrackingParams) ?? d.stripTrackingParams
@@ -236,6 +252,7 @@ public struct GeneralSettings: Hashable, Sendable, Codable {
 
     public func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(pickerStyle, forKey: .pickerStyle)
         try c.encode(pickerPosition, forKey: .pickerPosition)
         try c.encode(showMenuBarIcon, forKey: .showMenuBarIcon)
         try c.encode(stripTrackingParams, forKey: .stripTrackingParams)
@@ -279,8 +296,14 @@ public struct UpdateSettings: Hashable, Sendable, Codable {
 public struct TargetSettings: Hashable, Sendable, Codable {
     /// Targets in picker order. Targets not listed follow, in default order.
     public var order: [TargetID] = []
-    /// Targets never shown in the picker (rules may still route to them).
+    /// Targets left out while the picker shows every browser (rules may still route to them).
     public var hidden: [TargetID] = []
+    /// The list shows only `selected` instead of everything that is not `hidden`. The donut
+    /// always does, whatever this says: see `AppConfig.pickerTargets`.
+    public var onlySelected = false
+    /// The targets the user chose for the picker. Empty until the first choice, when
+    /// `TargetOrdering` picks a few to start with. Shown in `order`, not in the order listed here.
+    public var selected: [TargetID] = []
     /// Extra folders scanned for apps, besides the apps LaunchServices knows. `~` is expanded.
     public var appFolders: [String] = []
     /// Lists each profile of Chromium- and Firefox-family browsers as its own target. Off by
@@ -293,6 +316,8 @@ public struct TargetSettings: Hashable, Sendable, Codable {
     enum CodingKeys: String, CodingKey {
         case order
         case hidden
+        case onlySelected = "only_selected"
+        case selected
         case appFolders = "app_folders"
         case browserProfiles = "browser_profiles"
     }
@@ -301,6 +326,8 @@ public struct TargetSettings: Hashable, Sendable, Codable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         order = try c.decodeIfPresent([TargetID].self, forKey: .order) ?? []
         hidden = try c.decodeIfPresent([TargetID].self, forKey: .hidden) ?? []
+        onlySelected = try c.decodeIfPresent(Bool.self, forKey: .onlySelected) ?? false
+        selected = try c.decodeIfPresent([TargetID].self, forKey: .selected) ?? []
         appFolders = try c.decodeIfPresent([String].self, forKey: .appFolders) ?? []
         browserProfiles = try c.decodeIfPresent(Bool.self, forKey: .browserProfiles) ?? false
     }
@@ -332,6 +359,13 @@ public struct AppConfig: Hashable, Sendable, Codable {
         hotkeys = try c.decodeIfPresent([String: String].self, forKey: .hotkeys) ?? [:]
         targets = try c.decodeIfPresent(TargetSettings.self, forKey: .targets) ?? TargetSettings()
         rules = try c.decodeIfPresent([RoutingRule].self, forKey: .rules) ?? []
+    }
+
+    /// `targets` as the picker in use applies it: the donut only ever has the selected targets.
+    public var pickerTargets: TargetSettings {
+        var settings = targets
+        if general.pickerStyle == .donut { settings.onlySelected = true }
+        return settings
     }
 
     /// `hotkeys` as typed values; entries with an invalid id or not exactly one character are skipped.

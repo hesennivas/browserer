@@ -54,6 +54,11 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             symbol: "gearshape"
         ))
         tabs.addTabViewItem(tab(
+            PickerSettingsView(services: services),
+            label: "Picker",
+            symbol: "cursorarrow.rays"
+        ))
+        tabs.addTabViewItem(tab(
             TargetsSettingsView(services: services),
             label: "Browsers",
             symbol: "macwindow.on.rectangle"
@@ -63,6 +68,9 @@ final class SettingsWindowController: NSObject, NSWindowDelegate {
             label: "Rules",
             symbol: "arrow.triangle.branch"
         ))
+        services.showTab = { [weak tabs] tab in
+            tabs?.selectedTabViewItemIndex = tab.rawValue
+        }
         let saved = UserDefaults.standard.integer(forKey: Self.selectedTabKey)
         if tabs.tabViewItems.indices.contains(saved) {
             tabs.selectedTabViewItemIndex = saved

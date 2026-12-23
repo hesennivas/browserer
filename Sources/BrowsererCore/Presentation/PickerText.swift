@@ -16,6 +16,43 @@ public enum PickerText {
         "Always open \(host) here"
     }
 
+    /// Shown when a private open is asked of a target that cannot do it.
+    public static func privateUnavailable(for target: BrowserTarget) -> String {
+        "\(shortName(ofApp: target)) can't open links privately"
+    }
+
+    /// What the held modifier keys will do with the chosen target; nil for a plain open.
+    public static func modifierHint(options: LaunchOptions, always: Bool, host: String?) -> String? {
+        if always, let host { return alwaysOpenHint(host: host) }
+        switch (options.privateWindow, options.inBackground) {
+        case (true, true): return "Open privately in the background"
+        case (true, false): return "Open in a private window"
+        case (false, true): return "Open in the background"
+        case (false, false): return nil
+        }
+    }
+
+    private static let vendorPrefixes = ["Google ", "Microsoft ", "Mozilla "]
+    private static let genericSuffixes = [" Browser", " Web Browser"]
+
+    /// The name on a donut zone, which only has room for a word: the profile's name, or the app's
+    /// without its vendor (`Google Chrome` -> `Chrome`, `Brave Browser` -> `Brave`).
+    public static func shortName(for target: BrowserTarget) -> String {
+        if let profile = target.profile, !profile.name.isEmpty { return profile.name }
+        return shortName(ofApp: target)
+    }
+
+    private static func shortName(ofApp target: BrowserTarget) -> String {
+        var name = target.appName
+        for prefix in vendorPrefixes where name.hasPrefix(prefix) && name.count > prefix.count {
+            name.removeFirst(prefix.count)
+        }
+        for suffix in genericSuffixes.reversed() where name.hasSuffix(suffix) && name.count > suffix.count {
+            name.removeLast(suffix.count)
+        }
+        return name
+    }
+
     /// Spoken description of the pending-links badge.
     public static func pendingAccessibilityLabel(_ count: Int) -> String {
         count == 1 ? "1 more link waiting" : "\(count) more links waiting"

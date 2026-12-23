@@ -15,6 +15,7 @@ struct BrowserFamilyTests {
             "com.microsoft.edgemac",
             "com.vivaldi.Vivaldi",
             "org.chromium.Chromium",
+            "net.imput.helium",
         ]
         for bundle in bundles {
             #expect(BrowserFamily.detect(bundleID: bundle) == .chromium)
@@ -62,6 +63,19 @@ struct BrowserFamilyTests {
         #expect(BrowserFamily.detect(bundleID: "com.unknown.App") == .other)
     }
 
+    @Test func onlyTargetsWithAPrivateWindowFlagOpenPrivately() {
+        func target(_ id: String, _ name: String) -> BrowserTarget {
+            BrowserTarget(bundleID: id, appName: name, appURL: URL(fileURLWithPath: "/Applications/\(name).app"))
+        }
+        for id in ["com.google.Chrome", "net.imput.helium", "org.mozilla.firefox"] {
+            #expect(target(id, "Browser").canOpenPrivately)
+        }
+        for id in ["com.apple.Safari", "com.ardia.browser", "com.googlecode.iterm2"] {
+            #expect(!target(id, "Browser").canOpenPrivately)
+        }
+        #expect(PickerText.privateUnavailable(for: target("com.apple.Safari", "Safari")) == "Safari can't open links privately")
+    }
+
     @Test func buildsChromiumLaunchArguments() {
         #expect(BrowserFamily.chromium.launchArguments(for: sampleURL, profileID: nil, options: .default) == nil)
         #expect(
@@ -69,7 +83,7 @@ struct BrowserFamilyTests {
                 for: sampleURL,
                 profileID: nil,
                 options: LaunchOptions(privateWindow: true)
-            ) == ["--incognito", sampleURL.absoluteString]
+            ) == ["--incognito", "--inprivate", sampleURL.absoluteString]
         )
         #expect(
             BrowserFamily.chromium.launchArguments(
@@ -83,7 +97,7 @@ struct BrowserFamilyTests {
                 for: sampleURL,
                 profileID: "Profile 1",
                 options: LaunchOptions(privateWindow: true)
-            ) == ["--profile-directory=Profile 1", "--incognito", sampleURL.absoluteString]
+            ) == ["--profile-directory=Profile 1", "--incognito", "--inprivate", sampleURL.absoluteString]
         )
     }
 
