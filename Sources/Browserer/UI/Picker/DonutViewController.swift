@@ -1,7 +1,6 @@
 import AppKit
 import BrowsererCore
 import BrowsererKit
-import QuartzCore
 
 /// The donut style of the picker: a ring of targets around the pointer. Moving toward one opens
 /// the link there (`DonutTracker` decides when), so choosing takes no second click.
@@ -18,14 +17,10 @@ final class DonutViewController: NSViewController, PickerContent {
     var onDecision: ((PickerDecision) -> Void)?
     var onResize: (() -> Void)?
 
-    /// The ring and the pill each have their own translucent background, shaped by its layer. (A
-    /// `maskImage` for both would be redrawn for every link, which takes several milliseconds, and
-    /// kept as a 4 MB bitmap while idle.)
-    private let ringBackground = NSVisualEffectView()
-    private let pillBackground = NSVisualEffectView()
-    private let ringMask = CAShapeLayer()
     private let ringView = DonutRingView()
     private let pillView = LinkPillView()
+    private let ringSurface: PickerSurfaceView
+    private let pillSurface: PickerSurfaceView
 
     // What is shown
     private var currentLink: InterceptedLink?
@@ -53,6 +48,17 @@ final class DonutViewController: NSViewController, PickerContent {
 
     private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
+    init() {
+        ringSurface = PickerSurfaceView(content: ringView)
+        pillSurface = PickerSurfaceView(content: pillView)
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) is not supported")
+    }
+
     override func loadView() {
         view = NSView()
         view.wantsLayer = true
@@ -60,29 +66,12 @@ final class DonutViewController: NSViewController, PickerContent {
 
     override func viewDidLoad() {
         super.viewDidLoad()
-        for (background, content) in [(ringBackground, ringView), (pillBackground, pillView)] {
-            background.material = .popover
-            background.blendingMode = .behindWindow
-            background.state = .active
-            background.wantsLayer = true
-            background.addSubview(content)
-            view.addSubview(background)
-        }
-        ringMask.fillRule = .evenOdd
-        ringBackground.layer?.mask = ringMask
-        pillBackground.layer?.cornerRadius = LinkPillView.height / 2
-        pillBackground.layer?.masksToBounds = true
-        pillBackground.layer?.borderWidth = 0.5
+        view.addSubview(ringSurface)
+        view.addSubview(pillSurface)
+        pillSurface.cornerRadius = LinkPillView.height / 2
         ringView.onPointerMoved = { [weak self] in self?.pointerDidMove() }
         ringView.onClick = { [weak self] dx, dy in self?.didClick(dx: dx, dy: dy) }
         ringView.onActivate = { [weak self] index, always in self?.decide(index, always: always) }
-    }
-
-    override func viewDidLayout() {
-        super.viewDidLayout()
-        view.effectiveAppearance.performAsCurrentDrawingAppearance {
-            pillBackground.layer?.borderColor = NSColor.separatorColor.cgColor
-        }
     }
 
     // MARK: - Configuration
@@ -221,16 +210,10 @@ final class DonutViewController: NSViewController, PickerContent {
         pill.origin.x = min(max(pill.origin.x, area.minX), max(area.minX, area.maxX - pill.width))
 
         let frame = ring.union(pill).integral
-        ringBackground.frame = ring.offsetBy(dx: -frame.minX, dy: -frame.minY)
-        pillBackground.frame = pill.offsetBy(dx: -frame.minX, dy: -frame.minY)
-        ringView.frame = ringBackground.bounds
-        pillView.frame = pillBackground.bounds
-        // A layer that is not a view's would animate to its new path.
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        ringMask.frame = ringBackground.bounds
-        ringMask.path = DonutRingView.ringPath(ringView.layout, center: NSPoint(x: diameter / 2, y: diameter / 2)).cgPath
-        CATransaction.commit()
+        ringSurface.frame = ring.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        pillSurface.frame = pill.offsetBy(dx: -frame.minX, dy: -frame.minY)
+        ringSurface.cornerRadius = diameter / 2
+        ringSurface.cut(to: DonutRingView.ringPath(ringView.layout, center: NSPoint(x: diameter / 2, y: diameter / 2)).cgPath)
         view.window?.invalidateShadow()
         return frame
     }

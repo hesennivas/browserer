@@ -60,6 +60,7 @@ struct TargetsSettingsView: View {
             }
         }
         .listStyle(.bordered(alternatesRowBackgrounds: true))
+        .roundedList()
         .overlay {
             if model.targets.isEmpty {
                 Text("No browsers found").foregroundStyle(.secondary)
@@ -206,6 +207,8 @@ private struct BrowserProfilesSection: View {
                 Spacer(minLength: 0)
                 Toggle("Browser Profiles", isOn: model.binding(\.targets.browserProfiles))
                     .toggleStyle(.switch)
+                    // The size of the switches in the other tabs' forms.
+                    .controlSize(.mini)
                     .labelsHidden()
             }
             if !blocked.isEmpty {
@@ -241,6 +244,7 @@ private struct AppFoldersSection: View {
                 Label(folder, systemImage: "folder")
             }
             .listStyle(.bordered)
+            .roundedList()
             .frame(height: 76)
             .onDeleteCommand { removeSelected() }
             .accessibilityLabel("Extra app folders")

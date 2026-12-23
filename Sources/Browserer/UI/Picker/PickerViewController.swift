@@ -11,6 +11,8 @@ import QuartzCore
 @MainActor
 final class PickerViewController: NSViewController, PickerContent {
     static let panelWidth: CGFloat = 324
+    /// Glass panels are rounder, like the menus and popovers of the same system.
+    static let cornerRadius: CGFloat = PickerSurfaceView.isGlass ? 16 : 12
     private static let maxVisibleRows = 9
     private static let initialRowPoolSize = 10
     private static let filterHeight: CGFloat = 26
@@ -28,7 +30,7 @@ final class PickerViewController: NSViewController, PickerContent {
     var onDecision: ((PickerDecision) -> Void)?
     var onResize: (() -> Void)?
 
-    private let effectView = NSVisualEffectView()
+    private let contentView = NSView()
     private let rootStack = NSStackView()
 
     // Anti-phishing URL bar
@@ -79,14 +81,9 @@ final class PickerViewController: NSViewController, PickerContent {
     private weak var iconProvider: (any BrowserIconProviding)?
 
     override func loadView() {
-        effectView.material = .popover
-        effectView.blendingMode = .behindWindow
-        effectView.state = .active
-        effectView.wantsLayer = true
-        effectView.layer?.cornerRadius = 12
-        effectView.layer?.masksToBounds = true
-        effectView.layer?.borderWidth = 0.5
-        self.view = effectView
+        let surface = PickerSurfaceView(content: contentView)
+        surface.cornerRadius = Self.cornerRadius
+        self.view = surface
     }
 
     override func viewDidLoad() {
@@ -106,13 +103,13 @@ final class PickerViewController: NSViewController, PickerContent {
         rootStack.orientation = .vertical
         rootStack.alignment = .leading
         rootStack.spacing = 0
-        effectView.addSubview(rootStack)
+        contentView.addSubview(rootStack)
 
         NSLayoutConstraint.activate([
-            rootStack.leadingAnchor.constraint(equalTo: effectView.leadingAnchor),
-            rootStack.trailingAnchor.constraint(equalTo: effectView.trailingAnchor),
-            rootStack.topAnchor.constraint(equalTo: effectView.topAnchor),
-            rootStack.bottomAnchor.constraint(equalTo: effectView.bottomAnchor),
+            rootStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            rootStack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            rootStack.topAnchor.constraint(equalTo: contentView.topAnchor),
+            rootStack.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
         ])
 
         buildHeader()
@@ -316,9 +313,11 @@ final class PickerViewController: NSViewController, PickerContent {
     }
 
     private func updateAppearanceColors() {
-        view.effectiveAppearance.performAsCurrentDrawingAppearance {
-            effectView.layer?.borderColor = NSColor.separatorColor.cgColor
-            dividerView.layer?.backgroundColor = NSColor.separatorColor.withAlphaComponent(0.6).cgColor
+        // The appearance inside the surface, whose colors are made to be seen on it.
+        dividerView.effectiveAppearance.performAsCurrentDrawingAppearance {
+            // The popover material shows colors fainter than glass does.
+            let color = PickerSurfaceView.isGlass ? NSColor.separatorColor : .separatorColor.withAlphaComponent(0.6)
+            dividerView.layer?.backgroundColor = color.cgColor
         }
     }
 

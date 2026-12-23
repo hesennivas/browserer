@@ -120,6 +120,54 @@ struct TargetNameView: View {
     }
 }
 
+// MARK: - Surfaces
+
+extension View {
+    /// The background of a picker preview: the same theme-tinted Liquid Glass as the picker's own
+    /// (`PickerSurfaceView`), or a plain raised surface before macOS 26.
+    @ViewBuilder
+    func pickerSurface(in shape: some Shape) -> some View {
+        if #available(macOS 26, *) {
+            glassEffect(.regular.tint(Color(nsColor: PickerGlass.tint)), in: shape)
+        } else {
+            background {
+                shape.fill(Color(nsColor: .controlBackgroundColor)).shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+            }
+            .overlay(shape.stroke(Color(nsColor: .separatorColor), lineWidth: 0.5))
+        }
+    }
+
+    /// What a picker preview floats over. Glass shows what is behind it, so there it has a color.
+    @ViewBuilder
+    func previewBackdrop(in shape: some Shape) -> some View {
+        if #available(macOS 26, *) {
+            background(
+                LinearGradient(
+                    colors: [.accentColor.opacity(0.5), .accentColor.opacity(0.12)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ),
+                in: shape
+            )
+        } else {
+            background(.quaternary.opacity(0.5), in: shape)
+        }
+    }
+
+    /// Rounds a bordered list on macOS 26 and later, where every other control is round.
+    @ViewBuilder
+    func roundedList() -> some View {
+        if #available(macOS 26, *) {
+            let shape = RoundedRectangle(cornerRadius: 10)
+            scrollContentBackground(.hidden)
+                .background(Color(nsColor: .controlBackgroundColor))
+                .clipShape(shape)
+                .overlay(shape.strokeBorder(Color(nsColor: .separatorColor)))
+        } else {
+            self
+        }
+    }
+}
+
 // MARK: - Apps for the source-app picker
 
 /// Running and installed apps, for choosing a rule's source app. Installed apps are scanned in

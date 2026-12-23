@@ -1,6 +1,6 @@
 # Contributing to browserer
 
-Use macOS 14 or later and Xcode with a Swift 6 toolchain. Run `make build` and `make test` from the repository root. Open pull requests against `develop`. The `deploy` branch is release-only.
+Use Xcode 26 or later, whose SDK has Liquid Glass. The app itself runs on macOS 14 and later. Run `make build` and `make test` from the repository root. Open pull requests against `develop`. The `deploy` branch is release-only.
 
 ## Layout
 

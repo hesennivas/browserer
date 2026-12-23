@@ -108,6 +108,15 @@ if [[ "$CONFIG" == "release" ]]; then
     strip -x "$APP/Contents/MacOS/Browserer" "$HELPER/Contents/MacOS/BrowsererSettings" "$UPDATES"
 fi
 
+# macOS gives an app the Liquid Glass design only when its binary says it was built with the
+# macOS 26 SDK or later. SwiftPM can record the minimum system version instead, so state both. Not
+# with linker flags: toolchains differ in how they pass those on.
+min_version="$(plutil -extract LSMinimumSystemVersion raw "$PLIST_SRC")"
+sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+for binary in "$APP/Contents/MacOS/Browserer" "$HELPER/Contents/MacOS/BrowsererSettings" "$UPDATES"; do
+    vtool -set-build-version macos "$min_version" "$sdk_version" -replace -output "$binary" "$binary"
+done
+
 # Sign inside out with the same identity and options: Sparkle's helper tools, its framework, the
 # updater library, the Settings helper, then the app. Library code takes no entitlements. Never --deep.
 framework_flags=(--force --sign "$SIGN_IDENTITY")
