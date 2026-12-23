@@ -13,6 +13,17 @@ for arch in arm64 x86_64; do
     done
 done
 
+# Binaries that record an older SDK get the pre-Liquid Glass design on macOS 26 and later.
+for binary in "$app/Contents/MacOS/Browserer" "$helper/Contents/MacOS/BrowsererSettings"; do
+    sdks="$(vtool -show-build "$binary" | awk '$1 == "sdk" { print $2 }')"
+    for sdk in ${sdks:-0}; do
+        if (( ${sdk%%.*} < 26 )); then
+            echo "$binary records SDK $sdk; Liquid Glass needs 26 or later" >&2
+            exit 1
+        fi
+    done
+done
+
 # Launch loads neither SwiftUI nor Sparkle: the app loads the updater library after launch, and
 # only that library links Sparkle, from next to itself.
 for binary in "$app/Contents/MacOS/Browserer" "$helper/Contents/MacOS/BrowsererSettings"; do

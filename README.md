@@ -18,6 +18,7 @@ Then open browserer and choose **Make browserer the Default Browser...** from it
 
 - **Instant picker** - appears at your pointer within a frame, with every installed browser listed once.
 - **List or donut** - click a browser in a list, or move toward it in a ring around the pointer to open the link without a second click.
+- **Liquid Glass** - on macOS 26 and later the picker and Settings are glass that follows your light or dark theme.
 - **Browser profiles** - optionally list each Chrome, Firefox, and similar browser profile as its own choice.
 - **Keyboard first** - press a target's hotkey, use the arrow keys, or type to filter.
 - **Rules** - send links to a browser or profile by source app, domain, or path. Press ⌘⏎ in the picker to always open a site there.

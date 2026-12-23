@@ -331,7 +331,7 @@ private struct RoutingSimulatorView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 6) {
-                TextField("Link", text: $urlText, prompt: Text("Paste a link, e.g. https://github.com/org/repo"))
+                TextField("Link", text: $urlText, prompt: Text(verbatim: "Paste a link, e.g. https://github.com/org/repo"))
                     .labelsHidden()
                     .accessibilityLabel("Link to test")
             }

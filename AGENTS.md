@@ -42,6 +42,11 @@ components. Change a contract only when necessary and update every conformer in 
 
 - Swift 6 language mode, strict concurrency. UI and pipeline types are `@MainActor`.
 - Hot path (link received -> picker visible) does no disk I/O and no blocking network calls; budget 16 ms.
+- Liquid Glass on macOS 26 and later, the popover material before that. Picker backgrounds go through
+  `PickerSurfaceView`, their previews in Settings through `pickerSurface(in:)`, and both take their
+  tint from `PickerGlass`, which keeps glass light or dark with the theme whatever is behind it. The
+  system only uses the design for binaries that record SDK 26 or later: `build-app.sh` sets that and
+  `check-app.sh` checks it.
 - No third-party dependencies without a strong reason; Sparkle is the one exception. Keep the bundle
   under 10 MB (10,000,000 bytes, as CI measures it), about 2.3 MB of which is the updater.
 - Updates never interrupt: no update window while the menu bar icon can show a reminder, and no silent

@@ -9,6 +9,9 @@ import BrowsererCore
 @MainActor
 final class TargetRowView: NSView {
     static let rowHeight: CGFloat = 34
+    private static let selectionInset: CGFloat = 6
+    /// Follows the corners of the panel.
+    private static let selectionRadius = PickerSurfaceView.isGlass ? PickerViewController.cornerRadius - selectionInset : 7
 
     /// What a row shows. Images compare by identity: providers hand out cached instances.
     struct Content: Equatable {
@@ -27,6 +30,9 @@ final class TargetRowView: NSView {
 
     private let titleCell = NSTextFieldCell(textCell: "")
 
+    /// The popover material shows colors fainter than glass does.
+    private static let badgeColor = PickerSurfaceView.isGlass
+        ? NSColor.quaternarySystemFill : .quaternaryLabelColor.withAlphaComponent(0.45)
     private static let hotkeyFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
 
     private var content: Content?
@@ -91,10 +97,10 @@ final class TargetRowView: NSView {
     /// picker only keeps one view per target, with no layout constraints between decorations.
     override func draw(_ dirtyRect: NSRect) {
         guard let content else { return }
-        let background = bounds.insetBy(dx: 6, dy: 1)
+        let background = bounds.insetBy(dx: Self.selectionInset, dy: 1)
         if isSelected {
             NSColor.controlAccentColor.withAlphaComponent(0.85).setFill()
-            NSBezierPath(roundedRect: background, xRadius: 7, yRadius: 7).fill()
+            NSBezierPath(roundedRect: background, xRadius: Self.selectionRadius, yRadius: Self.selectionRadius).fill()
         }
 
         let rtl = userInterfaceLayoutDirection == .rightToLeft
@@ -119,7 +125,7 @@ final class TargetRowView: NSView {
 
     private func drawBadge(_ key: NSAttributedString, in rect: NSRect) {
         let path = NSBezierPath(roundedRect: rect.insetBy(dx: 0.25, dy: 0.25), xRadius: 4.75, yRadius: 4.75)
-        let fill = isSelected ? NSColor.white.withAlphaComponent(0.18) : NSColor.quaternaryLabelColor.withAlphaComponent(0.45)
+        let fill = isSelected ? NSColor.white.withAlphaComponent(0.18) : Self.badgeColor
         let border = isSelected ? NSColor.white.withAlphaComponent(0.32) : NSColor.separatorColor
         fill.setFill()
         path.fill()

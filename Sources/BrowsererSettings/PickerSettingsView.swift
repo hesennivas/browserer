@@ -144,7 +144,7 @@ private struct StyleCard<Preview: View>: View {
                 preview
                     .frame(maxWidth: .infinity)
                     .frame(height: 172)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 7))
+                    .previewBackdrop(in: RoundedRectangle(cornerRadius: 7))
                     .accessibilityHidden(true)
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: isOn ? "checkmark.circle.fill" : "circle")
@@ -182,14 +182,13 @@ private struct DonutPreview: View {
         let layout = DonutLayout(zoneCount: targets.count)
         let scale = Self.diameter / (2 * layout.outerRadius)
         ZStack {
-            Ring(layout: layout)
-                .fill(Color(nsColor: .controlBackgroundColor), style: FillStyle(eoFill: true))
-                .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+            Color.clear
+                .pickerSurface(in: Ring(layout: layout))
             if let hovered, hovered < targets.count {
                 Zone(layout: layout, index: hovered)
                     .fill(Color.accentColor.opacity(0.85), style: FillStyle(eoFill: true))
             }
-            Ring(layout: layout, showsDividers: true)
+            Dividers(layout: layout)
                 .stroke(Color(nsColor: .separatorColor), lineWidth: 1)
             ForEach(Array(targets.enumerated()), id: \.element.id) { index, target in
                 let offset = DonutLayout.offset(angle: layout.middleAngle(of: index), radius: layout.middleRadius * scale)
@@ -221,15 +220,20 @@ private struct DonutPreview: View {
 
     private struct Ring: Shape {
         let layout: DonutLayout
-        var showsDividers = false
+
+        func path(in rect: CGRect) -> Path {
+            let inset = rect.width / 2 * (1 - layout.innerRadius / layout.outerRadius)
+            return Path(ellipseIn: rect).subtracting(Path(ellipseIn: rect.insetBy(dx: inset, dy: inset)))
+        }
+    }
+
+    private struct Dividers: Shape {
+        let layout: DonutLayout
 
         func path(in rect: CGRect) -> Path {
             let scale = rect.width / 2 / layout.outerRadius
             var path = Path()
-            for radius in [layout.outerRadius * scale, layout.innerRadius * scale] {
-                path.addEllipse(in: CGRect(x: rect.midX - radius, y: rect.midY - radius, width: 2 * radius, height: 2 * radius))
-            }
-            guard showsDividers, layout.zoneCount > 1 else { return path }
+            guard layout.zoneCount > 1 else { return path }
             for index in 0..<layout.zoneCount {
                 let angle = layout.middleAngle(of: index) + layout.sweep / 2
                 for (radius, isStart) in [(layout.innerRadius, true), (layout.outerRadius, false)] {
@@ -300,9 +304,7 @@ private struct ListPreview: View {
             .padding(3)
         }
         .frame(width: 156)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 7))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Color(nsColor: .separatorColor), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.18), radius: 5, y: 2)
+        .pickerSurface(in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

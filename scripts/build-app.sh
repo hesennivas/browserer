@@ -42,6 +42,14 @@ if [[ "${CI:-}" == "true" ]]; then
     build_flags+=(-Xswiftc -warnings-as-errors)
 fi
 
+# macOS gives an app the Liquid Glass design only when its binary says it was built with the
+# macOS 26 SDK or later. SwiftPM can record the minimum system version instead, so state both.
+min_version="$(plutil -extract LSMinimumSystemVersion raw "$PLIST_SRC")"
+sdk_version="$(xcrun --sdk macosx --show-sdk-version)"
+for arg in -platform_version macos "$min_version" "$sdk_version"; do
+    build_flags+=(-Xlinker "$arg")
+done
+
 for product in Browserer BrowsererSettings BrowsererUpdates; do
     swift build --package-path "$ROOT" -c "$CONFIG" "${build_flags[@]}" --product "$product"
 done

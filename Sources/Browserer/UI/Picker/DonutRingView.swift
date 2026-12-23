@@ -2,7 +2,7 @@ import AppKit
 import BrowsererCore
 
 /// Draws the donut's zones (icon and short name) with the highlighted one in the accent color, and
-/// passes on the pointer. The ring's translucent background is the panel's effect view.
+/// passes on the pointer. The ring's translucent background is its `PickerSurfaceView`.
 @MainActor
 final class DonutRingView: NSView {
     struct Zone {
@@ -113,7 +113,9 @@ final class DonutRingView: NSView {
 
     private func drawBorders() {
         NSColor.separatorColor.setStroke()
-        for radius in [layout.outerRadius - 0.25, layout.innerRadius + 0.25] {
+        // Glass has its own rim around the outside, but knows nothing of the hole.
+        let edges = PickerSurfaceView.isGlass ? [layout.innerRadius + 0.25] : [layout.outerRadius - 0.25, layout.innerRadius + 0.25]
+        for radius in edges {
             let circle = NSBezierPath(ovalIn: NSRect(x: center.x - radius, y: center.y - radius, width: 2 * radius, height: 2 * radius))
             circle.lineWidth = 0.5
             circle.stroke()
