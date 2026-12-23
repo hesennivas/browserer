@@ -31,6 +31,13 @@ final class DonutRingView: NSView {
         }
     }
 
+    /// Fades the targets that cannot open a private window, while one is asked for.
+    var dimsNonPrivate = false {
+        didSet {
+            if dimsNonPrivate != oldValue { needsDisplay = true }
+        }
+    }
+
     var onPointerMoved: (() -> Void)?
     /// A click at an offset from the center.
     var onClick: ((_ dx: Double, _ dy: Double) -> Void)?
@@ -72,7 +79,7 @@ final class DonutRingView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         drawBorders()
-        if let highlighted, zones.indices.contains(highlighted) {
+        if let highlighted, zones.indices.contains(highlighted), !dimsNonPrivate || zones[highlighted].target.canOpenPrivately {
             drawHighlight(highlighted)
         }
         guard !zones.isEmpty else {
@@ -80,7 +87,18 @@ final class DonutRingView: NSView {
             return
         }
         for (index, zone) in zones.enumerated() {
-            draw(zone, at: contentCenter(of: index), isHighlighted: index == highlighted)
+            let middle = contentCenter(of: index)
+            if dimsNonPrivate, !zone.target.canOpenPrivately, let context = NSGraphicsContext.current?.cgContext {
+                context.saveGState()
+                context.setAlpha(0.35)
+                // As one layer: images do not take on the context's alpha by themselves.
+                context.beginTransparencyLayer(auxiliaryInfo: nil)
+                draw(zone, at: middle, isHighlighted: false)
+                context.endTransparencyLayer()
+                context.restoreGState()
+            } else {
+                draw(zone, at: middle, isHighlighted: index == highlighted)
+            }
         }
     }
 

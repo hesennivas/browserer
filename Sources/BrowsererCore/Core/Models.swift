@@ -85,6 +85,10 @@ public struct BrowserTarget: Hashable, Identifiable, Sendable {
 
     public var id: TargetID { TargetID(bundleID: bundleID, profileID: profile?.id) }
 
+    /// Whether a link can be opened in a private window here. The pickers refuse a private open
+    /// anywhere else: a normal window would keep in the history what was meant to be private.
+    public var canOpenPrivately: Bool { BrowserFamily.detect(bundleID: bundleID).supportsPrivateWindowFlag }
+
     /// Name shown in the picker: `Google Chrome` or `Google Chrome - Work`.
     public var displayName: String {
         guard let profile else { return appName }
@@ -96,7 +100,7 @@ public struct BrowserTarget: Hashable, Identifiable, Sendable {
 public struct LaunchOptions: Hashable, Sendable {
     /// Open without bringing the browser to the front.
     public var inBackground: Bool
-    /// Open in a private/incognito window where the browser supports it.
+    /// Open in a private/incognito window. Only for targets that can (`canOpenPrivately`).
     public var privateWindow: Bool
 
     public init(inBackground: Bool = false, privateWindow: Bool = false) {

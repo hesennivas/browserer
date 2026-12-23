@@ -16,8 +16,12 @@ public enum PickerText {
         "Always open \(host) here"
     }
 
-    /// What the held modifier keys will do with the target chosen in the donut, which has no click
-    /// to think it over; nil for a plain open.
+    /// Shown when a private open is asked of a target that cannot do it.
+    public static func privateUnavailable(for target: BrowserTarget) -> String {
+        "\(shortName(ofApp: target)) can't open links privately"
+    }
+
+    /// What the held modifier keys will do with the chosen target; nil for a plain open.
     public static func modifierHint(options: LaunchOptions, always: Bool, host: String?) -> String? {
         if always, let host { return alwaysOpenHint(host: host) }
         switch (options.privateWindow, options.inBackground) {
@@ -35,6 +39,10 @@ public enum PickerText {
     /// without its vendor (`Google Chrome` -> `Chrome`, `Brave Browser` -> `Brave`).
     public static func shortName(for target: BrowserTarget) -> String {
         if let profile = target.profile, !profile.name.isEmpty { return profile.name }
+        return shortName(ofApp: target)
+    }
+
+    private static func shortName(ofApp target: BrowserTarget) -> String {
         var name = target.appName
         for prefix in vendorPrefixes where name.hasPrefix(prefix) && name.count > prefix.count {
             name.removeFirst(prefix.count)

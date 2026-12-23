@@ -38,6 +38,8 @@ Move toward a browser to open the link there, without a click. Moving across the
 
 Press Option, Shift or Command after the donut appears, then move, to open a private window, open in the background, or always open the site there. A key still held from clicking the link does not count until you release it.
 
+Private windows work in Chrome, Helium, Brave, Edge, Vivaldi, Firefox and browsers based on Firefox. Safari, Arc, Dia, Opera and Ardia give other apps no dependable way to open one. They fade while Option is held, in the list too, and choosing one keeps the link instead of opening it in a normal window.
+
 Next to a screen edge, where the ring does not fit around the pointer, the pointer moves to the center of the ring. When several links arrive together, the ring for the next link follows the pointer until it rests.
 
 ## Routing rules

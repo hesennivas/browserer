@@ -63,6 +63,10 @@ final class PickerViewController: NSViewController, PickerContent {
     // Presentation state
     private var currentLink: InterceptedLink?
     private var alwaysOpenHost: String?
+    /// The modifier keys held now, which decide how a click opens the link.
+    private var heldOptions = LaunchOptions.default
+    /// Why the last choice did nothing, until the user selects another target.
+    private var refusal: String?
     private var allTargets: [BrowserTarget] = []
     private var displayedTargets: [BrowserTarget] = []
     private var hotkeyOverrides: [TargetID: Character] = [:]
@@ -350,6 +354,7 @@ final class PickerViewController: NSViewController, PickerContent {
     ) {
         let selectedID = preservingState && selectedIndex < displayedTargets.count ? displayedTargets[selectedIndex].id : nil
         if !preservingState {
+            refusal = nil
             filterQuery = ""
         }
         if !filterQuery.isEmpty {
@@ -543,7 +548,54 @@ final class PickerViewController: NSViewController, PickerContent {
         layer.add(transition, forKey: "contents")
     }
 
+    func presentationDidBegin() {
+        modifiersDidChange()
+    }
+
+    func modifiersDidChange() {
+        let held = PickerKeys.modifiers(in: NSEvent.modifierFlags)
+        let options = LaunchOptions(inBackground: held.contains(.shift), privateWindow: held.contains(.option))
+        guard options != heldOptions else { return }
+        heldOptions = options
+        dimNonPrivateRows()
+        refreshFooter()
+    }
+
+    /// Fades the targets that cannot open a private window, while one is asked for.
+    private func dimNonPrivateRows() {
+        for row in rowPool.prefix(visibleRowCount) {
+            let isDimmed = heldOptions.privateWindow && row.target?.canOpenPrivately == false
+            let alpha: CGFloat = isDimmed ? 0.35 : 1
+            if row.alphaValue != alpha { row.alphaValue = alpha }
+        }
+    }
+
+    /// Updates the footer of the shown panel, which grows if the link had none.
+    private func refreshFooter() {
+        let wasHidden = footerContainer.isHidden
+        updateFooter(animated: false)
+        if footerContainer.isHidden != wasHidden { onResize?() }
+    }
+
+    /// The footer while modifier keys are held or a choice was refused.
+    private var footerNotice: String? {
+        if let refusal { return refusal }
+        if heldOptions.privateWindow, displayedTargets.indices.contains(selectedIndex),
+           !displayedTargets[selectedIndex].canOpenPrivately {
+            return PickerText.privateUnavailable(for: displayedTargets[selectedIndex])
+        }
+        return PickerText.modifierHint(options: heldOptions, always: false, host: nil)
+    }
+
     private func updateFooter(animated: Bool) {
+        if !displayedTargets.isEmpty, let notice = footerNotice {
+            footerLabel.attributedStringValue = NSAttributedString(string: notice, attributes: [
+                .font: Self.footerKeyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: LinkText.hintTruncation,
+            ])
+            footerLabel.setAccessibilityLabel(notice)
+            footerContainer.isHidden = false
+            return
+        }
         guard let host = alwaysOpenHost, !displayedTargets.isEmpty else {
             footerContainer.isHidden = true
             for row in rowPool.prefix(visibleRowCount) { row.alwaysOpenActionName = nil }
@@ -621,6 +673,7 @@ final class PickerViewController: NSViewController, PickerContent {
             }
         }
         visibleRowCount = count
+        dimNonPrivateRows()
 
         let listHeight = Self.listHeight(rowCount: count)
         if scrollHeightConstraint?.constant != listHeight {
@@ -643,6 +696,10 @@ final class PickerViewController: NSViewController, PickerContent {
             row.scrollToVisible(row.bounds)
             NSAccessibility.post(element: row, notification: .focusedUIElementChanged)
         }
+        if refusal != nil || heldOptions.privateWindow {
+            refusal = nil
+            refreshFooter()
+        }
     }
 
     private func activateRow(at index: Int, options: LaunchOptions, always: Bool) {
@@ -653,6 +710,12 @@ final class PickerViewController: NSViewController, PickerContent {
     /// Reports the choice; "always" falls back to a plain open when the link has no host to
     /// remember.
     private func decide(_ target: BrowserTarget, options: LaunchOptions, always: Bool) {
+        guard !options.privateWindow || target.canOpenPrivately else {
+            NSSound.beep()
+            refusal = PickerText.privateUnavailable(for: target)
+            refreshFooter()
+            return
+        }
         if always, alwaysOpenHost != nil {
             onDecision?(.openAlways(target, options))
         } else {

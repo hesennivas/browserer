@@ -40,7 +40,7 @@ Hold Option while clicking a link to skip rules and always get the picker.
 | Arrow keys | Move the selection. |
 | Type | Filter targets by name (list only). |
 | Shift + open | Open in the background. |
-| Option + open | Open in a private window. |
+| Option + open | Open in a private window (Chrome, Firefox, and similar browsers; not Safari). |
 | ⌘⏎ | Open and always use this target for the site. |
 | ⌘C | Copy the link. |
 | Esc | Clear the filter, or skip the link. |

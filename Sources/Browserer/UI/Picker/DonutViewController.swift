@@ -43,6 +43,8 @@ final class DonutViewController: NSViewController, PickerContent {
     private var tracker = DonutTracker(layout: DonutLayout(zoneCount: 0))
     private var modifiers = FreshModifiers(heldAtStart: [])
     private var activeModifiers: Set<ModifierKey> = []
+    /// Why the last choice did nothing, until the user points at another target.
+    private var refusal: String?
     private var isPresented = false
     private var presentedAt: TimeInterval = 0
     private var lastPointerPick: TimeInterval = -.infinity
@@ -128,6 +130,7 @@ final class DonutViewController: NSViewController, PickerContent {
         prepare(targets: targets, hotkeyOverrides: hotkeyOverrides, iconProvider: iconProvider)
         currentLink = link
         if !preservingState {
+            refusal = nil
             _ = pillView.setHint(nil)
         }
         showURL(link.url, psl: psl)
@@ -315,6 +318,8 @@ final class DonutViewController: NSViewController, PickerContent {
     /// Shows the tracker's highlight and arranges for its next `tick`.
     private func trackerDidChange() {
         ringView.highlighted = tracker.highlighted
+        if tracker.highlighted != nil { refusal = nil }
+        updateHint()
         guard isPresented, let deadline = tracker.deadline else {
             deadlineTimer?.invalidate()
             deadlineTimer = nil
@@ -339,9 +344,22 @@ final class DonutViewController: NSViewController, PickerContent {
     func modifiersDidChange() {
         guard isPresented else { return }
         activeModifiers = modifiers.update(down: PickerKeys.modifiers(in: NSEvent.modifierFlags))
-        let hint = PickerText.modifierHint(
-            options: options, always: activeModifiers.contains(.command), host: alwaysOpenHost
-        )
+        ringView.dimsNonPrivate = options.privateWindow
+        updateHint()
+    }
+
+    private func updateHint() {
+        guard isPresented else { return }
+        let hint: String?
+        if let refusal {
+            hint = refusal
+        } else if options.privateWindow, let highlighted = tracker.highlighted, !targets[highlighted].canOpenPrivately {
+            hint = PickerText.privateUnavailable(for: targets[highlighted])
+        } else {
+            hint = PickerText.modifierHint(
+                options: options, always: activeModifiers.contains(.command), host: alwaysOpenHost
+            )
+        }
         if pillView.setHint(hint) { onResize?() }
     }
 
@@ -370,7 +388,20 @@ final class DonutViewController: NSViewController, PickerContent {
     private func decide(_ index: Int, always: Bool) {
         guard isPresented, targets.indices.contains(index) else { return }
         let target = targets[index]
+        guard !options.privateWindow || target.canOpenPrivately else {
+            refuse(target)
+            return
+        }
         onDecision?(always && alwaysOpenHost != nil ? .openAlways(target, options) : .open(target, options))
+    }
+
+    /// Keeps the link, and moves the donut to where the pointer ended up: past the ring, the next
+    /// small movement would otherwise pick the same target again.
+    private func refuse(_ target: BrowserTarget) {
+        NSSound.beep()
+        startTracking(settling: true)
+        refusal = PickerText.privateUnavailable(for: target)
+        updateHint()
     }
 
     func handleKeyEvent(_ event: NSEvent) -> Bool {

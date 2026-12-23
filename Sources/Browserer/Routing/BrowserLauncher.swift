@@ -14,10 +14,11 @@ final class BrowserLauncher: BrowserLaunching {
     func open(_ url: URL, in target: BrowserTarget, options: LaunchOptions) {
         let family = BrowserFamily.detect(bundleID: target.bundleID)
 
-        if options.privateWindow && !family.supportsPrivateWindowFlag {
-            logger.notice(
-                "Private window flag is not supported for \(target.bundleID, privacy: .public); opening normally"
-            )
+        if options.privateWindow && !target.canOpenPrivately {
+            // The pickers do not offer this. Never fall back to a normal window.
+            logger.error("Private windows are not supported for \(target.bundleID, privacy: .public); not opening")
+            NSSound.beep()
+            return
         }
 
         if let arguments = family.launchArguments(for: url, profileID: target.profile?.id, options: options) {
@@ -50,7 +51,8 @@ final class BrowserLauncher: BrowserLaunching {
     /// instance is requested: Chromium and Firefox forward the arguments to the running instance over
     /// their own IPC and the new process exits.
     ///
-    /// If LaunchServices fails, `url` is opened normally without the flags so the link is not lost.
+    /// If LaunchServices fails, `url` is opened normally without the flags so the link is not lost,
+    /// unless it was meant for a private window.
     private func openWithArguments(_ arguments: [String], url: URL, target: BrowserTarget, options: LaunchOptions) {
         let config = NSWorkspace.OpenConfiguration()
         config.activates = !options.inBackground
@@ -64,9 +66,13 @@ final class BrowserLauncher: BrowserLaunching {
         NSWorkspace.shared.openApplication(at: target.appURL, configuration: config) { [weak self] _, error in
             guard let error else { return }
             logger.error(
-                "Failed to launch \(bundleID, privacy: .public) with arguments, opening without them: \(error.localizedDescription, privacy: .public)"
+                "Failed to launch \(bundleID, privacy: .public) with arguments: \(error.localizedDescription, privacy: .public)"
             )
             Task { @MainActor in
+                guard !options.privateWindow else {
+                    NSSound.beep()
+                    return
+                }
                 self?.openViaWorkspace(url: url, target: target, options: options)
             }
         }
