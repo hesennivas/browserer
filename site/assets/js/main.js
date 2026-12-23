@@ -159,10 +159,11 @@ document.addEventListener('keydown', e => {
     return choose(selected)
   }
   if (targets.contains(e.target) && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
-    reset()
+    const current = selected
+    if (demo.classList.contains('opened')) reset()
     e.preventDefault()
     const step = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 1
-    const next = selected < 0 ? (step > 0 ? 0 : browsers.length - 1) : (selected + step + browsers.length) % browsers.length
+    const next = current < 0 ? (step > 0 ? 0 : browsers.length - 1) : (current + step + browsers.length) % browsers.length
     highlight(next)
     targets.children[selected].focus({preventScroll: true})
   }

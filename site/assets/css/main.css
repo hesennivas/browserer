@@ -112,7 +112,7 @@ header{padding:14px 0}
 .segmented button{position:relative;padding:3px 11px;color:var(--soft)}
 .segmented button:after{content:"";position:absolute;inset:-7px 0}
 .segmented button:hover{color:var(--ink)}
-:root[data-theme=dark] #theme [value=dark],:root[data-theme=light] #theme [value=light],.segmented button[aria-pressed=true]{color:var(--paper);cursor:default}
+:root[data-theme=dark] #theme [value=dark],:root[data-theme=light] #theme [value=light],.segmented:not(#theme) button[aria-pressed=true]{color:var(--paper);cursor:default}
 #demo,#demo>img,#destination{transition:opacity .2s,transform .22s}
 #destination{display:grid;position:absolute;inset:0;place-content:center;justify-items:center;gap:10px;pointer-events:none;opacity:0;transform:scale(.92)}
 #destination img{width:76px}
