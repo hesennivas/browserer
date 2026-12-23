@@ -33,7 +33,7 @@ public protocol LinkIntercepting: AnyObject {
 /// In-memory list of launch targets, kept fresh in the background. Reading `targets` never touches disk.
 @MainActor
 public protocol BrowserProviding: AnyObject {
-    /// Targets for the picker: hidden ones removed, in the user's order.
+    /// Targets for the picker, in the user's order: the selected ones, or all but the hidden ones.
     var targets: [BrowserTarget] { get }
     /// Every discovered target, hidden ones included, in the user's order (for Settings and rules).
     var allTargets: [BrowserTarget] { get }
@@ -42,7 +42,8 @@ public protocol BrowserProviding: AnyObject {
     func addChangeObserver(_ observer: @escaping @MainActor () -> Void)
     /// Performs the initial scan and starts watching for installs, removals and profile changes.
     func start()
-    /// Applies the `[targets]` table (order, hidden, extra app folders, browser profiles).
+    /// Applies the `[targets]` table (order, selection, extra app folders, browser profiles) as
+    /// the picker in use reads it (`AppConfig.pickerTargets`).
     /// `extraBundleIDs` are apps that rules target by bundle id: they are looked up and kept in
     /// `allTargets` (never in `targets` unless they are browsers). Cheap when unchanged.
     func apply(_ settings: TargetSettings, extraBundleIDs: Set<String>)
@@ -56,11 +57,13 @@ public protocol BrowserLaunching: AnyObject {
 
 /// Picker settings that come from `config.toml`.
 public struct PickerSettings: Hashable, Sendable {
+    public var style: LinkPickerStyle
     public var position: PickerPosition
     /// User-assigned hotkeys; targets without one are auto-assigned.
     public var hotkeys: [TargetID: Character]
 
-    public init(position: PickerPosition = .cursor, hotkeys: [TargetID: Character] = [:]) {
+    public init(style: LinkPickerStyle = .list, position: PickerPosition = .cursor, hotkeys: [TargetID: Character] = [:]) {
+        self.style = style
         self.position = position
         self.hotkeys = hotkeys
     }

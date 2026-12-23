@@ -11,6 +11,7 @@ separate Settings helper app.
   file actions, the Settings helper's location. No SwiftUI.
 - `Sources/Browserer` - the menu bar agent: Apple Event interception, launching, picker panel, menu bar,
   launch at login, the update controller. AppKit only: it must never import or link SwiftUI or Sparkle.
+  `PickerController` owns the picker's panel; each picker style is a `PickerContent` (list, donut).
 - `Sources/BrowsererUpdates` - Sparkle behind the `BRUpdater` protocol, built as
   `Contents/Frameworks/libBrowsererUpdates.dylib`. The app loads it with dlopen after launch, so loading
   Sparkle never delays a picker. `Sources/BrowsererUpdateInterface` holds the Objective-C protocols

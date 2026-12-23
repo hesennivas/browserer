@@ -369,7 +369,7 @@ struct TOMLParserTests {
         #expect(decoded == AppConfig())
         // Ensure every canonical key name is documented in the template.
         for key in [
-            "picker_position", "show_menu_bar_icon", "strip_tracking_params",
+            "picker_style", "picker_position", "only_selected", "selected", "show_menu_bar_icon", "strip_tracking_params",
             "unshorten_links", "launch_at_login", "force_picker_modifier",
             "native_app_handoff", "check_automatically", "install_automatically",
             "order", "hidden", "app_folders", "browser_profiles",

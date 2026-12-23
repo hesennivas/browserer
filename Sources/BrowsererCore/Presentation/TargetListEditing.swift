@@ -47,6 +47,22 @@ public enum TargetListEditing {
         return hidden.filter { $0 != id }
     }
 
+    /// The new `selected` after adding or removing `id`. It spells out every target in `current`
+    /// (what the picker shows now), so a browser that stood for all of its profiles becomes the
+    /// profiles that are left. Selected targets that are not installed at the moment are kept.
+    public static func settingSelected(
+        _ isSelected: Bool,
+        for id: TargetID,
+        current: [TargetID],
+        selected: [TargetID],
+        known: [TargetID]
+    ) -> [TargetID] {
+        let knownBundles = Set(known.map(\.bundleID))
+        let missing = selected.filter { !knownBundles.contains($0.bundleID) }
+        let kept = current.filter { $0 != id }
+        return kept + (isSelected ? [id] : []) + missing
+    }
+
     /// The configured key typed into a hotkey field, normalized, or nil when it is not a single
     /// letter or digit 1-9.
     public static func normalizedHotkey(_ text: String) -> Character? {

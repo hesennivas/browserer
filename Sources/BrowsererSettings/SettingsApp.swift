@@ -38,7 +38,7 @@ final class SettingsAppDelegate: NSObject, NSApplicationDelegate {
         // Rule targets are looked up like in the app, so the Rules tab and the simulator see the
         // same targets the app routes to.
         config.addObserver { [weak browsers, weak model] config in
-            browsers?.apply(config.targets, extraBundleIDs: Set(config.rules.map(\.target.bundleID)))
+            browsers?.apply(config.pickerTargets, extraBundleIDs: Set(config.rules.map(\.target.bundleID)))
             model?.configDidChange()
         }
         browsers.addChangeObserver { [weak browsers, weak model] in

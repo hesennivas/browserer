@@ -6,6 +6,7 @@ import BrowsererCore
 @MainActor
 final class PickerPanel: NSPanel {
     var onKeyEvent: ((NSEvent) -> Bool)?
+    var onModifiersChanged: (() -> Void)?
 
     init(contentRect: NSRect) {
         super.init(
@@ -38,6 +39,11 @@ final class PickerPanel: NSPanel {
             return
         }
         super.keyDown(with: event)
+    }
+
+    override func flagsChanged(with event: NSEvent) {
+        onModifiersChanged?()
+        super.flagsChanged(with: event)
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {

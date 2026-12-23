@@ -9,7 +9,8 @@ public enum TOMLWriter {
         # Changes are reloaded automatically when saved.
 
         # [general]
-        # picker_position = "cursor"        # "cursor" or "center"
+        # picker_style = "list"             # "list", or "donut": move toward a browser, no click
+        # picker_position = "cursor"        # where the list appears: "cursor" or "center"
         # show_menu_bar_icon = true         # show the menu bar status item
         # strip_tracking_params = true      # strip utm_*, fbclid, gclid, etc. and unwrap redirects
         # unshorten_links = true            # expand short links in the picker without delaying it
@@ -29,6 +30,8 @@ public enum TOMLWriter {
         # [targets]
         # order = []                        # preferred target order in the picker
         # hidden = []                       # targets hidden from the picker (rules may still route to them)
+        # only_selected = false             # list only the selected targets (the donut always does)
+        # selected = []                     # targets selected for the picker
         # app_folders = []                  # extra folders scanned for apps (~ is expanded)
         # browser_profiles = false          # list each Chrome/Firefox profile (allow in Files & Folders)
 
@@ -49,6 +52,7 @@ public enum TOMLWriter {
 
         // [general]
         lines.append("[general]")
+        lines.append("picker_style = \(quoteString(config.general.pickerStyle.rawValue))")
         lines.append("picker_position = \(quoteString(config.general.pickerPosition.rawValue))")
         lines.append("show_menu_bar_icon = \(config.general.showMenuBarIcon ? "true" : "false")")
         lines.append("strip_tracking_params = \(config.general.stripTrackingParams ? "true" : "false")")
@@ -77,6 +81,8 @@ public enum TOMLWriter {
         lines.append("[targets]")
         lines.append("order = \(formatStringArray(config.targets.order.map(\.rawValue)))")
         lines.append("hidden = \(formatStringArray(config.targets.hidden.map(\.rawValue)))")
+        lines.append("only_selected = \(config.targets.onlySelected ? "true" : "false")")
+        lines.append("selected = \(formatStringArray(config.targets.selected.map(\.rawValue)))")
         lines.append("app_folders = \(formatStringArray(config.targets.appFolders))")
         lines.append("browser_profiles = \(config.targets.browserProfiles ? "true" : "false")")
 

@@ -66,6 +66,9 @@ struct ConfigStoreTests {
             config.general.forcePickerModifier = nil
             config.hotkeys["com.google.Chrome::Profile 1"] = "w"
             config.targets.hidden = ["com.microsoft.edgemac"]
+            config.general.pickerStyle = .donut
+            config.targets.onlySelected = true
+            config.targets.selected = ["com.apple.Safari", "com.google.Chrome::Profile 1"]
             config.rules.append(RoutingRule(name: "GitHub", host: "*.github.com", target: "com.google.Chrome::Profile 1"))
         }
 

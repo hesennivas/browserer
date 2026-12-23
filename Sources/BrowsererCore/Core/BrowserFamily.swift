@@ -51,6 +51,28 @@ public enum BrowserFamily: String, Hashable, Sendable, CaseIterable {
         "com.apple.safaritechnologypreview",
     ]
 
+    /// Web browsers that are `.other` here because their command line is unknown or unreliable.
+    private static let otherBrowserBundleIDs: Set<String> = [
+        "ai.perplexity.comet",
+        "com.ardia.browser",
+        "com.duckduckgo.macos.browser",
+        "com.kagi.kagimacos",
+        "com.openai.atlas",
+        "com.operasoftware.opera",
+        "com.operasoftware.operagx",
+        "company.thebrowser.browser",
+        "company.thebrowser.dia",
+        "net.imput.helium",
+        "net.waterfox.waterfox",
+        "org.torproject.torbrowser",
+    ]
+
+    /// Whether the app is known to be a web browser. Terminals, chat apps and other tools also
+    /// register for http links; they are offered like any browser, but never picked for the user.
+    public static func isKnownBrowser(bundleID: String) -> Bool {
+        detect(bundleID: bundleID) != .other || otherBrowserBundleIDs.contains(IDNA.lowercaseASCII(bundleID))
+    }
+
     public static func detect(bundleID: String) -> BrowserFamily {
         let key = IDNA.lowercaseASCII(bundleID)
         if chromiumBundleIDs.contains(key) { return .chromium }

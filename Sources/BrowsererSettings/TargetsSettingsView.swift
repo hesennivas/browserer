@@ -16,7 +16,7 @@ struct TargetsSettingsView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 Text("Browsers and Apps").font(.headline)
-                Text("Drag to change the picker order. Hidden targets stay available to rules. A hotkey is a single letter or digit 1-9; leave it empty to assign one automatically.")
+                Text(explanation)
                     .font(.callout)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -32,15 +32,23 @@ struct TargetsSettingsView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
+    private var explanation: String {
+        let order = model.config.general.pickerStyle == .donut
+            ? "Checked browsers are in the donut, clockwise from the top. Drag to change the order."
+            : "Checked browsers are in the picker. Drag to change the order."
+        return order + " The others stay available to rules. A hotkey is a single letter or digit 1-9; leave it empty to assign one automatically."
+    }
+
     private var targetList: some View {
         let issues = model.hotkeyIssues
         let effective = model.effectiveHotkeys
+        let shown = Set(model.shownTargets.map(\.id))
         return List {
             ForEach(model.targets) { target in
                 TargetSettingsRow(
                     target: target,
                     icons: services.icons,
-                    isHidden: model.isHidden(target.id),
+                    isShown: shown.contains(target.id),
                     automaticKey: effective[target.id],
                     issue: issues[target.id],
                     isFirst: target.id == model.targets.first?.id,
@@ -66,7 +74,7 @@ private struct TargetSettingsRow: View {
     @Environment(SettingsModel.self) private var model
     let target: BrowserTarget
     let icons: TargetIcons
-    let isHidden: Bool
+    let isShown: Bool
     let automaticKey: Character?
     let issue: TargetListEditing.HotkeyIssue?
     let isFirst: Bool
@@ -90,25 +98,34 @@ private struct TargetSettingsRow: View {
                         .labelStyle(.titleAndIcon)
                 }
             }
-            .opacity(isHidden ? 0.55 : 1)
+            .opacity(isShown || target.kind == .nativeApp ? 1 : 0.55)
             Spacer(minLength: 8)
-            HotkeyField(target: target, automaticKey: isHidden ? nil : automaticKey, hasIssue: issue != nil)
-                .disabled(isHidden)
-            Toggle("Show in picker", isOn: Binding(
-                get: { !isHidden },
-                set: { model.setHidden(!$0, for: target.id) }
-            ))
-            .toggleStyle(.checkbox)
-            .labelsHidden()
-            .help(isHidden ? "Hidden from the picker" : "Shown in the picker")
-            .accessibilityLabel("Show \(target.displayName) in picker")
+            if target.kind == .browser {
+                HotkeyField(target: target, automaticKey: automaticKey, hasIssue: issue != nil)
+                    .disabled(!isShown)
+                Toggle("Show in picker", isOn: Binding(
+                    get: { isShown },
+                    set: { model.setShown($0, for: target.id) }
+                ))
+                .toggleStyle(.checkbox)
+                .labelsHidden()
+                .disabled(!model.canChangeShown(target.id))
+                .help(isShown ? "In the picker" : "Not in the picker")
+                .accessibilityLabel("Show \(target.displayName) in picker")
+            } else {
+                // Only rules and hand-offs open native apps; the picker never lists them.
+                Text("Rules only").font(.callout).foregroundStyle(.tertiary)
+            }
         }
         .padding(.vertical, 2)
         .contextMenu {
             Button("Move Up") { model.moveTarget(target.id, by: -1) }.disabled(isFirst)
             Button("Move Down") { model.moveTarget(target.id, by: 1) }.disabled(isLast)
-            Divider()
-            Button(isHidden ? "Show in Picker" : "Hide from Picker") { model.setHidden(!isHidden, for: target.id) }
+            if target.kind == .browser {
+                Divider()
+                Button(isShown ? "Remove from Picker" : "Add to Picker") { model.setShown(!isShown, for: target.id) }
+                    .disabled(!model.canChangeShown(target.id))
+            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(target.displayName)

@@ -17,6 +17,7 @@ Then open browserer and choose **Make browserer the Default Browser...** from it
 ## Features
 
 - **Instant picker** - appears at your pointer within a frame, with every installed browser listed once.
+- **List or donut** - click a browser in a list, or move toward it in a ring around the pointer to open the link without a second click.
 - **Browser profiles** - optionally list each Chrome, Firefox, and similar browser profile as its own choice.
 - **Keyboard first** - press a target's hotkey, use the arrow keys, or type to filter.
 - **Rules** - send links to a browser or profile by source app, domain, or path. Press ⌘⏎ in the picker to always open a site there.
@@ -26,7 +27,7 @@ Then open browserer and choose **Make browserer the Default Browser...** from it
 - **Phishing hints** - highlights the real domain and flags plain HTTP, lookalike hostnames, and embedded credentials.
 - **Link bursts** - links that arrive together queue up so you can handle them one by one.
 - **Recent Links** - reopen recent links from the menu bar.
-- **Settings app** - reorder or hide browsers, assign hotkeys, and manage rules, or edit the config file directly.
+- **Settings app** - choose the browsers in the picker and their order, assign hotkeys, and manage rules, or edit the config file directly.
 - **Updates** - checks for new versions once a day and shows a dot on the menu bar icon when one is out. Optionally installs them while you are away, never while a link is open.
 
 Hold Option while clicking a link to skip rules and always get the picker.
@@ -36,8 +37,8 @@ Hold Option while clicking a link to skip rules and always get the picker.
 | Shortcut | Effect |
 | --- | --- |
 | Hotkey, or Return | Open the target. |
-| Up / Down | Move the selection. |
-| Type | Filter targets by name. |
+| Arrow keys | Move the selection. |
+| Type | Filter targets by name (list only). |
 | Shift + open | Open in the background. |
 | Option + open | Open in a private window. |
 | ⌘⏎ | Open and always use this target for the site. |

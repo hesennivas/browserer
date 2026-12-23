@@ -38,23 +38,6 @@ struct GeneralSettingsView: View {
                 }
             }
 
-            Section("Picker") {
-                Picker("Position", selection: model.binding(\.general.pickerPosition)) {
-                    Text("At the pointer").tag(PickerPosition.cursor)
-                    Text("Center of the screen").tag(PickerPosition.center)
-                }
-                Picker(selection: model.binding(\.general.forcePickerModifier)) {
-                    Text("None").tag(ModifierKey?.none)
-                    Divider()
-                    ForEach(ModifierKey.allCases, id: \.self) { key in
-                        Text(Self.name(of: key)).tag(ModifierKey?.some(key))
-                    }
-                } label: {
-                    Text("Always show the picker while holding")
-                    Text("Hold this key when clicking a link to skip your rules and choose a browser.")
-                }
-            }
-
             Section("Links") {
                 Toggle(isOn: model.binding(\.general.stripTrackingParams)) {
                     Text("Remove tracking parameters")
@@ -99,15 +82,5 @@ struct GeneralSettingsView: View {
             }
         }
         .formStyle(.grouped)
-    }
-
-    static func name(of key: ModifierKey) -> String {
-        switch key {
-        case .shift: "Shift"
-        case .control: "Control"
-        case .option: "Option"
-        case .command: "Command"
-        case .function: "Fn"
-        }
     }
 }

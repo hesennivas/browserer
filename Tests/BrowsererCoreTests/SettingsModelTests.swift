@@ -130,9 +130,11 @@ struct SettingsModelTests {
 
     @Test func hidingAndHotkeys() {
         let (model, store, _) = makeModel()
-        model.setHidden(true, for: chrome.id)
-        #expect(model.isHidden(chrome.id))
-        #expect(model.shownTargets.map(\.id) == [safari.id, zoom.id])
+        model.setShown(false, for: chrome.id)
+        #expect(!model.isShown(chrome.id))
+        #expect(store.config.targets.hidden == [chrome.id])
+        // Native apps are never in the picker, so they take no hotkeys either.
+        #expect(model.shownTargets.map(\.id) == [safari.id])
 
         #expect(model.setHotkey("Z", for: safari.id))
         #expect(store.config.hotkeys[safari.id.rawValue] == "z")
@@ -141,6 +143,53 @@ struct SettingsModelTests {
         #expect(store.config.hotkeys[safari.id.rawValue] == "z")
         #expect(model.setHotkey("", for: safari.id))
         #expect(store.config.hotkeys[safari.id.rawValue] == nil)
+    }
+
+    @Test func choosingTheDonutKeepsItsStartingBrowsers() {
+        let (model, store, browsers) = makeModel()
+        model.setPickerStyle(.donut)
+        #expect(store.config.general.pickerStyle == .donut)
+        #expect(store.config.targets.selected == [safari.id, chrome.id])
+        #expect(!store.config.targets.onlySelected)
+
+        // A browser installed later is offered, not added.
+        let arc = BrowserTarget(bundleID: "company.thebrowser.Browser", appName: "Arc", appURL: URL(fileURLWithPath: "/Applications/Arc.app"))
+        browsers.allTargets = [arc, safari, chrome, zoom]
+        model.targetsDidChange()
+        #expect(model.pickableTargets.map(\.id) == [arc.id, safari.id, chrome.id])
+        #expect(model.shownTargets.map(\.id) == [safari.id, chrome.id])
+        #expect(model.targets(for: .list).map(\.id) == [arc.id, safari.id, chrome.id])
+
+        model.setShown(true, for: arc.id)
+        #expect(model.shownTargets.map(\.id) == [arc.id, safari.id, chrome.id])
+        // The list's hidden browsers are a separate choice.
+        #expect(store.config.targets.hidden.isEmpty)
+    }
+
+    @Test func theLastSelectedBrowserStays() {
+        let (model, store, _) = makeModel()
+        model.setListShowsOnlySelected(true)
+        #expect(store.config.targets.selected == [safari.id, chrome.id])
+        model.setShown(false, for: safari.id)
+        #expect(!model.canChangeShown(chrome.id))
+        #expect(model.canChangeShown(safari.id))
+        model.setShown(false, for: chrome.id)
+        #expect(model.shownTargets.map(\.id) == [chrome.id])
+    }
+
+    @Test func removingOneProfileKeepsTheOthersOfItsBrowser() {
+        let (model, store, browsers) = makeModel()
+        let work = BrowserTarget(bundleID: chrome.bundleID, appName: chrome.appName, appURL: chrome.appURL, profile: BrowserProfile(id: "Profile 1", name: "Work"))
+        let home = BrowserTarget(bundleID: chrome.bundleID, appName: chrome.appName, appURL: chrome.appURL, profile: BrowserProfile(id: "Default", name: "Home"))
+        store.config.general.pickerStyle = .donut
+        store.config.targets.selected = [safari.id, chrome.id, "org.example.gone"]
+        browsers.allTargets = [safari, home, work]
+        model.configDidChange()
+        #expect(model.shownTargets == [safari, home, work])
+        model.setShown(false, for: home.id)
+        #expect(model.shownTargets == [safari, work])
+        // Not installed at the moment, but still selected.
+        #expect(store.config.targets.selected.contains("org.example.gone"))
     }
 
     @Test func appFoldersAreAbbreviatedAndUnique() {

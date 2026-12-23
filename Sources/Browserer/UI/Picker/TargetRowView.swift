@@ -28,10 +28,6 @@ final class TargetRowView: NSView {
     private let titleCell = NSTextFieldCell(textCell: "")
 
     private static let hotkeyFont = NSFont.monospacedSystemFont(ofSize: 11, weight: .medium)
-    private static let palette: [NSColor] = [
-        .systemBlue, .systemPurple, .systemPink, .systemOrange, .systemTeal, .systemGreen, .systemIndigo, .systemBrown,
-    ]
-    private static let initialFont = NSFont.systemFont(ofSize: 8, weight: .bold)
 
     private var content: Content?
     private var isSelected = false
@@ -47,12 +43,6 @@ final class TargetRowView: NSView {
             updateAccessibilityActions()
         }
     }
-
-    private static let fallbackIcon: NSImage = {
-        let symbol = NSImage(systemSymbolName: "globe", accessibilityDescription: nil) ?? NSImage()
-        symbol.size = NSSize(width: 22, height: 22)
-        return symbol
-    }()
 
     private static let titleStyle: NSParagraphStyle = {
         let style = NSMutableParagraphStyle()
@@ -111,13 +101,7 @@ final class TargetRowView: NSView {
         let interior = background.insetBy(dx: 8, dy: 0)
         let (icon, textArea) = interior.divided(atDistance: 22, from: rtl ? .maxXEdge : .minXEdge)
         let iconRect = icon.insetBy(dx: 0, dy: 5)
-        (content.icon ?? Self.fallbackIcon).draw(in: iconRect)
-        if let profile = content.target.profile {
-            let centerX = rtl ? iconRect.minX + 2 : iconRect.maxX - 2
-            let radius: CGFloat = 6.5
-            let rect = NSRect(x: centerX - radius, y: iconRect.minY + 2 - radius, width: 2 * radius, height: 2 * radius)
-            drawAvatar(profile, image: content.avatar, in: rect)
-        }
+        TargetArtwork.draw(content.icon, avatar: content.avatar, of: content.target, in: iconRect, badgeRadius: 6.5, rtl: rtl)
 
         var titleRect = textArea
         if let hotkey = content.hotkey {
@@ -144,34 +128,6 @@ final class TargetRowView: NSView {
         path.stroke()
         let size = key.size()
         key.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2))
-    }
-
-    private func drawAvatar(_ profile: BrowserProfile, image: NSImage?, in rect: NSRect) {
-        NSGraphicsContext.saveGraphicsState()
-        defer { NSGraphicsContext.restoreGraphicsState() }
-        let circle = NSBezierPath(ovalIn: rect)
-        circle.addClip()
-        if let image {
-            let size = image.size
-            let scale = min(rect.width / max(size.width, 1), rect.height / max(size.height, 1))
-            image.draw(in: rect.insetBy(
-                dx: (rect.width - size.width * scale) / 2,
-                dy: (rect.height - size.height * scale) / 2
-            ))
-        } else {
-            let index = ProfileBadge.colorIndex(for: profile.id, count: Self.palette.count)
-            Self.palette[index].setFill()
-            circle.fill()
-            let initial = NSAttributedString(string: ProfileBadge.initial(for: profile.name), attributes: [
-                .font: Self.initialFont, .foregroundColor: NSColor.white,
-            ])
-            let size = initial.size()
-            initial.draw(at: NSPoint(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2 + 0.5))
-        }
-        NSColor.windowBackgroundColor.setStroke()
-        // Clipping leaves the inner half of the stroke as the 1.25 pt ring.
-        circle.lineWidth = 2.5
-        circle.stroke()
     }
 
     /// `Google Chrome · Work`: the profile name in a heavier weight so profiles of one browser
