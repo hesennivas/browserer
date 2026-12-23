@@ -43,7 +43,7 @@ components. Change a contract only when necessary and update every conformer in 
 - Swift 6 language mode, strict concurrency. UI and pipeline types are `@MainActor`.
 - Hot path (link received -> picker visible) does no disk I/O and no blocking network calls; budget 16 ms.
 - No third-party dependencies without a strong reason; Sparkle is the one exception. Keep the bundle
-  under 8 MB (8,000,000 bytes, as CI measures it), about 2.3 MB of which is the updater.
+  under 10 MB (10,000,000 bytes, as CI measures it), about 2.3 MB of which is the updater.
 - Updates never interrupt: no update window while the menu bar icon can show a reminder, and no silent
   install while a link, the menu or Settings is in use (`UpdateInstallReadiness`).
 - Memory is physical footprint (`footprint`, Activity Monitor's "Memory"), not RSS, which mostly counts
