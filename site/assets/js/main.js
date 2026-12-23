@@ -2,11 +2,14 @@ const $ = selector => document.querySelector(selector)
 // absent when blocked, and never awaited so it can't delay a click
 const track = (name, data) => window.umami?.track(name, data)
 const theme = $('#theme')
+const styleSwitch = $('#style')
 const browsers = ['safari','google chrome','firefox','helium']
 const keys = 'sgfh'
 const ids = ['safari','chrome','firefox','helium']
+const demo = $('#demo')
 const picker = $('#demo img')
 const targets = $('#targets')
+const hint = $('.stage output')
 
 const icons = ids.map(id => {
   const icon = new Image()
@@ -17,8 +20,12 @@ const easeOut = 'cubic-bezier(.23,1,.32,1)'
 let resetTimer
 const currentTheme = () => document.documentElement.dataset.theme
 const source = name => `assets/img/${currentTheme()}/${name}.webp`
-let selected = 0
-let frames = []
+let pickerStyle = 'donut'
+let selected = -1
+let donutArmed = false
+let listFrames = []
+let donutFrames = []
+let donutIdle
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)')
 
 function glide(element, x = 0, y = 5) {
@@ -30,12 +37,19 @@ function glide(element, x = 0, y = 5) {
   ], {duration: 170, easing: easeOut})
 }
 
-function highlight(index) {
-  selected = (index + browsers.length) % browsers.length
-  const next = frames[selected].src
-  if (picker.src === next) return
+function frameFor(index) {
+  if (pickerStyle === 'donut') {
+    return index < 0 ? donutIdle : donutFrames[index]
+  }
+  return listFrames[Math.max(0, index)]
+}
+
+function highlight(index, {crossfade = true} = {}) {
+  selected = index < 0 ? (pickerStyle === 'donut' ? -1 : 0) : (index + browsers.length) % browsers.length
+  const next = frameFor(selected)?.src
+  if (!next || picker.src === next) return
   $('#demo .previous')?.remove()
-  if (picker.naturalWidth && !reducedMotion.matches && !$('#demo').classList.contains('opened')) {
+  if (crossfade && picker.naturalWidth && !reducedMotion.matches && !demo.classList.contains('opened')) {
     const previous = picker.cloneNode()
     previous.alt = ''
     previous.className = 'previous'
@@ -44,40 +58,113 @@ function highlight(index) {
   }
   picker.src = next
 }
+
 function choose(index) {
   clearTimeout(resetTimer)
+  donutArmed = false
   highlight(index)
   $('#destination img').src = icons[selected].src
   $('#destination strong').textContent = 'opened in ' + browsers[selected]
-  $('#demo').classList.add('opened')
+  demo.classList.add('opened')
   resetTimer = setTimeout(reset, 1450)
 }
+
 function reset() {
   clearTimeout(resetTimer)
-  $('#demo').classList.remove('opened')
+  donutArmed = false
+  demo.classList.remove('opened')
+  if (pickerStyle === 'donut') highlight(-1, {crossfade: false})
   resetTimer = setTimeout(() => { $('#destination strong').textContent = '' }, 220)
 }
-browsers.forEach((name,index) => {
+
+function setStyle(next) {
+  if (next === pickerStyle) return
+  pickerStyle = next
+  clearTimeout(resetTimer)
+  donutArmed = false
+  demo.classList.remove('opened')
+  $('#destination strong').textContent = ''
+  demo.dataset.style = pickerStyle
+  picker.width = pickerStyle === 'donut' ? 250 : 324
+  picker.height = pickerStyle === 'donut' ? 286 : 220
+  hint.innerHTML = pickerStyle === 'donut'
+    ? 'move toward a browser<span> or press s, g, f, h</span>'
+    : 'choose a browser<span> or press s, g, f, h</span>'
+  for (const button of styleSwitch.children) {
+    button.setAttribute('aria-pressed', button.value === pickerStyle)
+  }
+  highlight(pickerStyle === 'donut' ? -1 : 0, {crossfade: false})
+  glide(demo, 0, 4)
+}
+
+browsers.forEach((name, index) => {
   const button = document.createElement('button')
-  button.setAttribute('aria-label','try ' + name)
-  button.onpointerenter = button.onfocus = () => highlight(index)
+  button.setAttribute('aria-label', 'try ' + name)
+  button.onpointerenter = () => {
+    if (pickerStyle === 'list') highlight(index)
+  }
+  button.onfocus = () => highlight(index)
   button.onclick = () => choose(index)
   targets.append(button)
 })
-$('#demo').onclick = e => {
-  if (e.target === picker && $('#demo').classList.contains('opened')) reset()
+
+demo.onpointermove = e => {
+  if (pickerStyle !== 'donut' || e.pointerType === 'touch' || demo.classList.contains('opened')) return
+  const rect = demo.getBoundingClientRect()
+  const radius = rect.width / 2
+  const dx = (e.clientX - (rect.left + radius)) / radius
+  const dy = (rect.top + radius - e.clientY) / radius
+  const dist = Math.hypot(dx, dy)
+  let angle = Math.atan2(dx, dy) + Math.PI / 4
+  if (angle < 0) angle += Math.PI * 2
+  const zone = Math.floor(angle / (Math.PI / 2)) % 4
+  if (dist < 0.472) {
+    donutArmed = true
+    highlight(dist >= 0.096 ? zone : -1)
+  } else if (dist <= 1) {
+    highlight(zone)
+  } else if (donutArmed) {
+    choose(zone)
+  } else {
+    highlight(-1)
+  }
 }
+
+demo.onpointerleave = () => {
+  if (pickerStyle !== 'donut' || demo.classList.contains('opened')) return
+  if (donutArmed && selected >= 0) {
+    choose(selected)
+    return
+  }
+  donutArmed = false
+  highlight(-1)
+}
+
+demo.onclick = e => {
+  if (e.target === picker && demo.classList.contains('opened')) reset()
+}
+
+for (const button of styleSwitch.children) {
+  button.onclick = () => setStyle(button.value)
+}
+
 document.addEventListener('keydown', e => {
   if ($('dialog').open || e.altKey || e.ctrlKey || e.metaKey || e.target.matches('input')) return
-  if ($('#demo').getBoundingClientRect().bottom < 70) return
+  if (demo.getBoundingClientRect().bottom < 70) return
   if (e.key === 'Escape') return reset()
   const hotkey = keys.indexOf(e.key.toLowerCase())
   if (hotkey >= 0) return choose(hotkey)
-  if (targets.contains(e.target) && ['ArrowUp','ArrowDown'].includes(e.key)) {
+  if (pickerStyle === 'donut' && e.key === 'Enter' && selected >= 0 && !e.target.closest('a,button')) {
+    e.preventDefault()
+    return choose(selected)
+  }
+  if (targets.contains(e.target) && ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.key)) {
     reset()
     e.preventDefault()
-    highlight(selected + (e.key === 'ArrowUp' ? -1 : 1))
-    targets.children[selected].focus({preventScroll:true})
+    const step = (e.key === 'ArrowUp' || e.key === 'ArrowLeft') ? -1 : 1
+    const next = selected < 0 ? (step > 0 ? 0 : browsers.length - 1) : (selected + step + browsers.length) % browsers.length
+    highlight(next)
+    targets.children[selected].focus({preventScroll: true})
   }
 })
 
@@ -93,8 +180,8 @@ function showSlide(index) {
     img.onload = () => glide(img, 0, 0)
   }
   img.alt = 'browserer settings, ' + name
-  $('.controls span').textContent = name + ' · ' + (slide+1) + '/3'
-  settings.forEach((button,i) => {
+  $('.controls span').textContent = name + ' · ' + (slide + 1) + '/' + settings.length
+  settings.forEach((button, i) => {
     button.setAttribute('aria-expanded', i === slide)
     button.nextElementSibling.setAttribute('aria-hidden', i !== slide)
     button.querySelector('span').textContent = i === slide ? '−' : '+'
@@ -102,17 +189,17 @@ function showSlide(index) {
   })
 }
 function bindGallery() {
-  $('.controls button').onclick = () => showSlide(slide-1)
-  $('.controls button:last-child').onclick = () => showSlide(slide+1)
+  $('.controls button').onclick = () => showSlide(slide - 1)
+  $('.controls button:last-child').onclick = () => showSlide(slide + 1)
   $('.gallery').onkeydown = e => {
-    if (e.key === 'ArrowLeft') showSlide(slide-1)
-    if (e.key === 'ArrowRight') showSlide(slide+1)
+    if (e.key === 'ArrowLeft') showSlide(slide - 1)
+    if (e.key === 'ArrowRight') showSlide(slide + 1)
   }
   let start
   $('.screen').ontouchstart = e => start = e.touches[0].clientX
   $('.screen').ontouchend = e => {
     const dx = e.changedTouches[0].clientX - start
-    if (Math.abs(dx)>45) showSlide(slide + (dx<0 ? 1 : -1))
+    if (Math.abs(dx) > 45) showSlide(slide + (dx < 0 ? 1 : -1))
   }
   $('.screen').onclick = () => {
     $('dialog img').src = $('.screen img').src
@@ -155,18 +242,18 @@ function showExample(index) {
   $('#example p').textContent = description
   $('#example').style.order = index * 2 + 1
   glide($('#example > div'))
-  buttons.forEach((button,i) => {
-    button.setAttribute('aria-pressed',i === index)
+  buttons.forEach((button, i) => {
+    button.setAttribute('aria-pressed', i === index)
   })
-  buttons.forEach((button,i) => {
+  buttons.forEach((button, i) => {
     const shift = oldPositions[i] - button.getBoundingClientRect().top
     if (shift && !reducedMotion.matches) {
-      button.animate([{transform: `translateY(${shift}px)`}, {transform:'none'}],
-        {id:'reorder', duration:180, easing:easeOut})
+      button.animate([{transform: `translateY(${shift}px)`}, {transform: 'none'}],
+        {id: 'reorder', duration: 180, easing: easeOut})
     }
   })
 }
-examples.forEach(([from,to],i) => {
+examples.forEach(([from, to], i) => {
   const button = document.createElement('button')
   button.innerHTML = `<span>${from}</span><span aria-hidden="true">→</span><span>${to}</span>`
   button.style.order = i * 2
@@ -178,12 +265,19 @@ showExample(2)
 
 function applyTheme() {
   for (const button of theme.children) button.setAttribute('aria-pressed', button.value === currentTheme())
-  frames = ids.map(id => {
+  listFrames = ids.map(id => {
     const frame = new Image()
     frame.src = source('picker-' + id)
     return frame
   })
-  highlight(selected)
+  donutFrames = ids.map(id => {
+    const frame = new Image()
+    frame.src = source('donut-' + id)
+    return frame
+  })
+  donutIdle = new Image()
+  donutIdle.src = source('donut-idle')
+  highlight(selected, {crossfade: false})
   showSlide(slide)
 }
 let copyTimer
